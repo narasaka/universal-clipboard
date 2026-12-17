@@ -1,10 +1,12 @@
 package android
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"strconv"
 	"strings"
@@ -165,7 +167,7 @@ func TestSessionRejectsWrongPhoneAndEarlyClipboard(t *testing.T) {
 				}
 				return "UCLIP_OK"
 			})
-			ready, err := session(t.Context(), sharedPhone{s, "phone"}, "paired", "Wi-Fi", "", 1024)
+			ready, err := session(t.Context(), sharedPhone{s, "phone"}, nil, "paired", "Wi-Fi", "", 1024)
 			if ready || err == nil || strings.Contains(err.Error(), "ZGF0YQ") || strings.Contains(err.Error(), "other") {
 				t.Fatalf("unexpected startup error: %v", err)
 			}
@@ -286,5 +288,82 @@ func testDirectWiFi(t *testing.T, state string) {
 	phone.send("CLSE", 1, query.a, nil)
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSharedWiFiWhileDirectReconnectThrottled(t *testing.T) {
+	fakeServer(t, func(id, cmd string) string {
+		if cmd == "host:devices" {
+			return "192.0.2.8:5555\tdevice\n"
+		}
+		if id != "192.0.2.8:5555" {
+			t.Errorf("selected %s", id)
+		}
+		return "paired\nUCLIP_OK"
+	})
+	if _, err := hostKey(true); err != nil {
+		t.Fatal(err)
+	}
+	f := finder{pairing: Pairing{Serial: "paired", Address: "192.0.2.8:5555"}, lastConnect: time.Now()}
+	c, link, err := f.find(t.Context())
+	if err != nil || c == nil || link != "Wi-Fi" {
+		t.Fatalf("shared fallback while throttled: %v (%s): %v", c, link, err)
+	}
+}
+
+func TestSharedReconnectErrorPreserved(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := ln.Addr().String()
+	ln.Close()
+	fakeServer(t, func(id, cmd string) string {
+		if cmd == "host:devices" {
+			return address + "\tdevice\n"
+		}
+		if strings.HasPrefix(cmd, "host:connect:") {
+			return ""
+		}
+		return "garbage\n"
+	})
+	if _, err := hostKey(true); err != nil {
+		t.Fatal(err)
+	}
+	f := finder{pairing: Pairing{Serial: "paired", Address: address}}
+	c, _, err := f.find(t.Context())
+	if c != nil || err == nil || !strings.Contains(err.Error(), "Android operation failed") {
+		t.Fatalf("shared error not preserved: %v, %v", c, err)
+	}
+}
+
+type failingConnection struct{}
+
+func (failingConnection) open(context.Context, string) (io.ReadWriteCloser, error) {
+	return nil, errors.New("direct connection failed")
+}
+
+func (failingConnection) Close() error { return nil }
+
+func TestXiaomiDiagnosticOverSharedServer(t *testing.T) {
+	s := fakeServer(t, func(id, cmd string) string {
+		if strings.Contains(cmd, "ro.mi.os.version.name") {
+			return "HyperOS\nUCLIP_OK"
+		}
+		if strings.Contains(cmd, "appops get") {
+			return "ignore\nUCLIP_OK"
+		}
+		return "UCLIP_OK"
+	})
+	var out bytes.Buffer
+	prev := log.Writer()
+	log.SetOutput(&out)
+	defer log.SetOutput(prev)
+	ready, err := session(t.Context(), failingConnection{}, sharedPhone{s, "phone"}, "paired", "Wi-Fi", "", 1024)
+	if ready || err == nil {
+		t.Fatalf("unexpected session result: %v, %v", ready, err)
+	}
+	if !strings.Contains(out.String(), "Rerun uclip setup --android") {
+		t.Fatalf("missing Xiaomi diagnostic in log: %q", out.String())
 	}
 }

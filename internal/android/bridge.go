@@ -45,7 +45,7 @@ func Run(ctx context.Context, p Pairing, port, limit int) error {
 		transport, link, err := f.find(ctx)
 		if transport != nil {
 			var ready bool
-			ready, err = session(ctx, transport, p.Serial, link, fmt.Sprintf("http://127.0.0.1:%d", port), limit)
+			ready, err = session(ctx, transport, f.diagnostic, p.Serial, link, fmt.Sprintf("http://127.0.0.1:%d", port), limit)
 			transport.Close()
 			if ready {
 				// Established sessions reconnect promptly after a disconnect.
@@ -95,10 +95,12 @@ func (r *retryDelay) failure(now time.Time, err error) time.Duration {
 type finder struct {
 	pairing     Pairing
 	lastConnect time.Time
+	diagnostic  connection
 }
 
 // find returns the adb transport of the paired phone, preferring USB.
 func (f *finder) find(ctx context.Context) (connection, string, error) {
+	f.diagnostic = nil
 	list, shared, err := devices(ctx)
 	if err != nil {
 		return nil, "", err
@@ -110,7 +112,8 @@ func (f *finder) find(ctx context.Context) (connection, string, error) {
 			if d.state != "device" || d.network() != network {
 				continue
 			}
-			if network && d.shared != nil && f.pairing.Address != "" && d.transport == f.pairing.Address && HasDirectKey() {
+			if network && d.shared != nil && f.pairing.Address != "" && d.transport == f.pairing.Address && HasDirectKey() && time.Since(f.lastConnect) >= 15*time.Second {
+				f.diagnostic = sharedPhone{*d.shared, d.transport}
 				continue
 			}
 			if d.usb != nil && (d.transport == "" || d.transport != f.pairing.Serial && d.transport != f.pairing.USBSerial) {
@@ -153,8 +156,12 @@ func (f *finder) find(ctx context.Context) (connection, string, error) {
 				}
 			}
 			if _, err := shared.query(reconnect, "host:connect:"+f.pairing.Address); err == nil {
-				if c, _ := f.match(reconnect, device{transport: f.pairing.Address, shared: shared}); c != nil {
+				c, err := f.match(reconnect, device{transport: f.pairing.Address, shared: shared})
+				if c != nil {
 					return c, "Wi-Fi", nil
+				}
+				if err != nil {
+					lastErr = err
 				}
 			}
 		}
@@ -177,7 +184,7 @@ func (f *finder) match(ctx context.Context, d device) (connection, error) {
 
 // session copies the helper to the phone, runs it as the adb shell user
 // and syncs until either side stops.
-func session(ctx context.Context, transport connection, serial, link, url string, limit int) (ready bool, err error) {
+func session(ctx context.Context, transport, diagnostic connection, serial, link, url string, limit int) (ready bool, err error) {
 	helperLimit := min(limit, maxTextBytes)
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -189,8 +196,13 @@ func session(ctx context.Context, transport connection, serial, link, url string
 	guard := `[ "$(getprop ro.serialno)" = ` + quoted + " ] && "
 	// A failed diagnostic can invalidate a direct USB/TCP connection.
 	// Only shared servers provide a fresh transport for each query.
-	if _, shared := transport.(sharedPhone); shared && xiaomi(ctx, transport) {
-		if mode, err := shell(ctx, transport, guard+"appops get com.android.shell "+xiaomiClipboardOp); err == nil && !strings.Contains(mode, "allow") {
+	if diagnostic == nil {
+		if shared, ok := transport.(sharedPhone); ok {
+			diagnostic = shared
+		}
+	}
+	if diagnostic != nil && xiaomi(ctx, diagnostic) {
+		if mode, err := shell(ctx, diagnostic, guard+"appops get com.android.shell "+xiaomiClipboardOp); err == nil && !strings.Contains(mode, "allow") {
 			log.Print("android: this Xiaomi phone hides its copies from adb. Rerun uclip setup --android to allow it")
 		}
 	}
