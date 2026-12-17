@@ -110,6 +110,9 @@ func (f *finder) find(ctx context.Context) (connection, string, error) {
 			if d.state != "device" || d.network() != network {
 				continue
 			}
+			if network && d.shared != nil && f.pairing.Address != "" && d.transport == f.pairing.Address && HasDirectKey() {
+				continue
+			}
 			if d.usb != nil && (d.transport == "" || d.transport != f.pairing.Serial && d.transport != f.pairing.USBSerial) {
 				continue
 			}

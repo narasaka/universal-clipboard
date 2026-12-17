@@ -234,6 +234,12 @@ func TestStartupBackoff(t *testing.T) {
 }
 
 func TestDirectWiFiWithUnrelatedServer(t *testing.T) {
+	for _, state := range []string{"unauthorized", "device"} {
+		t.Run(state, func(t *testing.T) { testDirectWiFi(t, state) })
+	}
+}
+
+func testDirectWiFi(t *testing.T, state string) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -244,7 +250,7 @@ func TestDirectWiFiWithUnrelatedServer(t *testing.T) {
 		if cmd != "host:devices" {
 			t.Errorf("unexpected shared request %s", cmd)
 		}
-		return address + "\tunauthorized\n"
+		return address + "\t" + state + "\n"
 	})
 	if _, err := hostKey(true); err != nil {
 		t.Fatal(err)
