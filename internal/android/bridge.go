@@ -160,7 +160,7 @@ func (f *finder) find(ctx context.Context) (connection, string, error) {
 				if c != nil {
 					return c, "Wi-Fi", nil
 				}
-				if err != nil {
+				if err != nil && lastErr == nil && f.diagnostic != nil {
 					lastErr = err
 				}
 			}
@@ -196,10 +196,8 @@ func session(ctx context.Context, transport, diagnostic connection, serial, link
 	guard := `[ "$(getprop ro.serialno)" = ` + quoted + " ] && "
 	// A failed diagnostic can invalidate a direct USB/TCP connection.
 	// Only shared servers provide a fresh transport for each query.
-	if diagnostic == nil {
-		if shared, ok := transport.(sharedPhone); ok {
-			diagnostic = shared
-		}
+	if shared, ok := transport.(sharedPhone); ok {
+		diagnostic = shared
 	}
 	if diagnostic != nil && xiaomi(ctx, diagnostic) {
 		if mode, err := shell(ctx, diagnostic, guard+"appops get com.android.shell "+xiaomiClipboardOp); err == nil && !strings.Contains(mode, "allow") {
