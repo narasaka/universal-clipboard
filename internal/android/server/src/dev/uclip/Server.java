@@ -17,13 +17,14 @@ import java.util.Base64;
  * Runs on the phone as the adb shell user via app_process and bridges the
  * Android primary clip over stdin and stdout, one line per message:
  *
- *   phone -> computer   "READY", "CLIP <base64 utf-8>", "PONG", "ERR <reason>"
- *   computer -> phone   "SET <base64 utf-8>", "PING"
+ *   phone -> computer   "READY", "CLIP <base64 utf-8>", "PONG", "AWAKE", "ASLEEP", "ERR <reason>"
+ *   computer -> phone   "SET <base64 utf-8>", "RESEND <age millis> <base64 utf-8>", "PING"
  *
  * Android may display a clipboard access notice for the shell user.
  */
 public final class Server {
     private static final String PACKAGE = "com.android.shell";
+    private static final long SCREEN_POLL_MILLIS = 5000;
     private static final Base64.Encoder ENC = Base64.getEncoder();
     private static final Base64.Decoder DEC = Base64.getDecoder();
 
@@ -126,9 +127,41 @@ public final class Server {
         last = text;
     }
 
+    private synchronized void resend(long ageMillis, String text) throws Exception {
+        ClipData clip = (ClipData) call(getClip, null);
+        long copiedAt = clip == null ? 0 : clip.getDescription().getTimestamp();
+        if (copiedAt > System.currentTimeMillis() - ageMillis) {
+            last = null;
+            onChanged();
+            return;
+        }
+        write(text);
+    }
+
     private synchronized void send(String line) {
         out.println(line);
         out.flush();
+    }
+
+    private void reportScreenChanges() {
+        try {
+            Class<?> sm = Class.forName("android.os.ServiceManager");
+            IBinder binder = (IBinder) sm.getMethod("getService", String.class).invoke(null, "power");
+            Object power = Class.forName("android.os.IPowerManager$Stub")
+                    .getMethod("asInterface", IBinder.class).invoke(null, binder);
+            Method isInteractive = Class.forName("android.os.IPowerManager").getMethod("isInteractive");
+            boolean reportedAwake = true;
+            while (true) {
+                boolean awake = (Boolean) isInteractive.invoke(power);
+                if (awake != reportedAwake) {
+                    send(awake ? "AWAKE" : "ASLEEP");
+                    reportedAwake = awake;
+                }
+                Thread.sleep(SCREEN_POLL_MILLIS);
+            }
+        } catch (Exception e) {
+            send("AWAKE");
+        }
     }
 
     private void run() throws Exception {
@@ -147,6 +180,9 @@ public final class Server {
             call(addListener, listener);
             send("READY");
         }
+        Thread screen = new Thread(this::reportScreenChanges, "uclip-screen");
+        screen.setDaemon(true);
+        screen.start();
 
         BufferedReader in = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));
         String line;
@@ -156,6 +192,13 @@ public final class Server {
                     write(new String(DEC.decode(line.substring(4).trim()), StandardCharsets.UTF_8));
                 } catch (Exception e) {
                     // Binder can reject a single large transaction. Keep listening.
+                    send("ERR write " + e.getClass().getSimpleName());
+                }
+            } else if (line.startsWith("RESEND ")) {
+                try {
+                    String[] parts = line.split(" ", 3);
+                    resend(Long.parseLong(parts[1]), new String(DEC.decode(parts[2].trim()), StandardCharsets.UTF_8));
+                } catch (Exception e) {
                     send("ERR write " + e.getClass().getSimpleName());
                 }
             } else if (line.equals("PING")) {

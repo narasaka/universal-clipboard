@@ -27,12 +27,25 @@ const (
 	serverMain   = "dev.uclip.Server"
 	serverPath   = "/data/local/tmp/uclip-server.dex"
 	origin       = "Android (ADB)"
+
+	awakePing      = 20 * time.Second
+	asleepPing     = 5 * time.Minute
+	resendDeadline = 2 * time.Minute
 )
 
 var (
 	errNoClipboardAPI = errors.New("Android clipboard API unavailable on this device")
 	errAccessDenied   = errors.New("Android denied clipboard access")
 )
+
+type undeliveredCopy struct {
+	text     string
+	copiedAt time.Time
+	cause    error
+}
+
+func (u *undeliveredCopy) Error() string { return fmt.Sprintf("write to phone: %v", u.cause) }
+func (u *undeliveredCopy) Unwrap() error { return u.cause }
 
 // Run waits for the paired phone, then syncs text with the local UClip
 // daemon on port until the connection drops. Callers restart it.
@@ -41,13 +54,20 @@ func Run(ctx context.Context, p Pairing, port, limit int) error {
 	const poll = 3 * time.Second
 	var backoff retryDelay
 	waiting := false
+	var resend *undeliveredCopy
 	for {
 		transport, link, err := f.find(ctx)
 		if transport != nil {
 			var ready bool
-			ready, err = session(ctx, transport, f.diagnostic, p.Serial, link, fmt.Sprintf("http://127.0.0.1:%d", port), limit)
+			ready, err = session(ctx, transport, f.diagnostic, p.Serial, link, fmt.Sprintf("http://127.0.0.1:%d", port), limit, resend)
 			transport.Close()
-			if ready {
+			var failed *undeliveredCopy
+			if ready && ctx.Err() == nil && errors.As(err, &failed) {
+				log.Printf("android: %v, reconnecting to send the copy again", err)
+				resend = failed
+				f = finder{pairing: p}
+				err = nil
+			} else if ready {
 				// Established sessions reconnect promptly after a disconnect.
 				return err
 			}
@@ -138,16 +158,27 @@ func (f *finder) find(ctx context.Context) (connection, string, error) {
 		f.lastConnect = time.Now()
 		// Try the direct identity first. Asking a newly started server to
 		// connect first can trigger a second debugging prompt on the phone.
-		if shared == nil || HasDirectKey() {
+		directTrusted := HasDirectKey()
+		if shared == nil || directTrusted {
 			c, err := f.match(ctx, device{transport: f.pairing.Address})
 			if c != nil {
 				return c, "Wi-Fi", nil
 			}
 			if errors.Is(err, errTrust) {
 				lastErr = err
+				directTrusted = false
 			}
 		}
-		if shared != nil {
+		if directTrusted && f.diagnostic != nil {
+			c, err := f.match(ctx, device{transport: f.pairing.Address, shared: shared})
+			if c != nil {
+				return c, "Wi-Fi", nil
+			}
+			if err != nil && lastErr == nil {
+				lastErr = err
+			}
+		}
+		if shared != nil && !directTrusted {
 			reconnect, cancel := context.WithTimeout(ctx, 8*time.Second)
 			defer cancel()
 			for _, d := range list {
@@ -184,7 +215,7 @@ func (f *finder) match(ctx context.Context, d device) (connection, error) {
 
 // session copies the helper to the phone, runs it as the adb shell user
 // and syncs until either side stops.
-func session(ctx context.Context, transport, diagnostic connection, serial, link, url string, limit int) (ready bool, err error) {
+func session(ctx context.Context, transport, diagnostic connection, serial, link, url string, limit int, resend *undeliveredCopy) (ready bool, err error) {
 	helperLimit := min(limit, maxTextBytes)
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -257,7 +288,7 @@ func session(ctx context.Context, transport, diagnostic connection, serial, link
 	}
 	startup.Stop()
 	send := func(line string) error { return writeLine(stream, line, cancel) }
-	return true, syncText(ctx, send, lines, url, limit, link)
+	return true, syncText(ctx, send, lines, url, limit, link, resend)
 }
 
 // A direct link needs one round trip per packet. Limit time without
@@ -308,7 +339,7 @@ func awaitHelper(ctx context.Context, lines <-chan string) error {
 
 // syncText relays between the helper and the daemon. send writes one line
 // to the helper; lines carries the helper's output.
-func syncText(ctx context.Context, send func(string) error, lines <-chan string, url string, limit int, link string) error {
+func syncText(ctx context.Context, send func(string) error, lines <-chan string, url string, limit int, link string, resend *undeliveredCopy) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	client := phone.Client{URL: url + "/v1/android", Origin: origin}
@@ -318,14 +349,34 @@ func syncText(ctx context.Context, send func(string) error, lines <-chan string,
 	}
 	log.Printf("android: connected via %s, ready for copy and paste", link)
 
+	if resend != nil && time.Since(resend.copiedAt) < resendDeadline {
+		age := time.Since(resend.copiedAt).Milliseconds()
+		if err := send(fmt.Sprintf("RESEND %d %s", age, base64.StdEncoding.EncodeToString([]byte(resend.text)))); err != nil {
+			return fmt.Errorf("write to phone: %w", err)
+		}
+	}
 	return exchange(ctx, client, send, lines, copies, limit)
+}
+
+func sendCopy(send func(string) error, text string, copiedAt time.Time) error {
+	if err := send("SET " + base64.StdEncoding.EncodeToString([]byte(text))); err != nil {
+		return &undeliveredCopy{text: text, copiedAt: copiedAt, cause: err}
+	}
+	return nil
 }
 
 func exchange(ctx context.Context, client phone.Client, send func(string) error, lines, copies <-chan string, limit int) error {
 	// A Wi-Fi link can drop silently. Ping the helper and expect PONG.
-	ping := time.NewTicker(20 * time.Second)
+	interval := awakePing
+	ping := time.NewTicker(interval)
 	defer ping.Stop()
 	var pending time.Time
+	setInterval := func(d time.Duration) {
+		interval = d
+		if pending.IsZero() {
+			ping.Reset(interval)
+		}
+	}
 	for {
 		select {
 		case <-ctx.Done():
@@ -338,8 +389,8 @@ func exchange(ctx context.Context, client phone.Client, send func(string) error,
 				continue
 			}
 			started := time.Now()
-			if err := send("SET " + base64.StdEncoding.EncodeToString([]byte(text))); err != nil {
-				return fmt.Errorf("write to phone: %w", err)
+			if err := sendCopy(send, text, started); err != nil {
+				return err
 			}
 			// A PONG may already be queued while a large SET is writing.
 			// Count only time spent able to receive it. writeLine separately
@@ -358,6 +409,7 @@ func exchange(ctx context.Context, client phone.Client, send func(string) error,
 				return fmt.Errorf("write to phone: %w", err)
 			}
 			pending = time.Now()
+			ping.Reset(awakePing)
 		case line, ok := <-lines:
 			if !ok {
 				return errors.New("phone disconnected")
@@ -365,6 +417,11 @@ func exchange(ctx context.Context, client phone.Client, send func(string) error,
 			switch {
 			case line == "PONG":
 				pending = time.Time{}
+				ping.Reset(interval)
+			case line == "AWAKE":
+				setInterval(awakePing)
+			case line == "ASLEEP":
+				setInterval(asleepPing)
 			case strings.HasPrefix(line, "CLIP "):
 				text, err := base64.StdEncoding.DecodeString(line[5:])
 				if err != nil || len(text) == 0 || len(text) > min(limit, maxTextBytes) {
