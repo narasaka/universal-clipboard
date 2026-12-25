@@ -143,8 +143,12 @@ func (s snapshot) listsTextAfterRichFormat() bool {
 type requestFunc func(dict) (snapshot, error)
 
 func boardClient(conn net.Conn, client *remoteXPC) requestFunc {
+	return boardClientTimeout(conn, client, timeout)
+}
+
+func boardClientTimeout(conn net.Conn, client *remoteXPC, limit time.Duration) requestFunc {
 	return func(request dict) (snapshot, error) {
-		conn.SetDeadline(time.Now().Add(timeout))
+		conn.SetDeadline(time.Now().Add(limit))
 		response, err := client.request(request)
 		if err != nil {
 			return snapshot{}, err

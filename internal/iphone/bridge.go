@@ -105,23 +105,22 @@ func runBridge(ctx context.Context, id string, wifi bool, port, limit int, image
 	}
 	events := make(chan struct{}, 1)
 	go watchPhone(ctx, notes, events)
-	resolve := func(uti string) ([]byte, error) {
+	resolve := func() (string, []byte, revision, error) {
 		fresh, err := tun.dial(ctx, ports.board)
 		if err != nil {
-			return nil, err
+			return "", nil, revision{}, err
 		}
 		defer fresh.Close()
 		freshClient, err := connectXPC(fresh, 3)
 		if err != nil {
-			return nil, err
+			return "", nil, revision{}, err
 		}
-		fresh.SetDeadline(time.Now().Add(30 * time.Second))
-		snap, err := boardClient(fresh, freshClient)(pull("allResolved"))
+		snap, err := boardClientTimeout(fresh, freshClient, 30*time.Second)(pull("allResolved"))
 		if err != nil {
-			return nil, err
+			return "", nil, revision{}, err
 		}
-		_, data := snap.image()
-		return data, nil
+		mime, data := snap.image()
+		return mime, data, snap.revision, nil
 	}
 	return syncText(ctx, boardClient(conn, client), resolve, events, fmt.Sprintf("http://127.0.0.1:%d", port), limit, images)
 }
@@ -145,7 +144,7 @@ func watchPhone(ctx context.Context, notes ios.PlistCodecReadWriter, events chan
 
 // A single loop owns the board. Even if a notification arrives during SET,
 // its revision is recorded before the next PULL can run.
-type resolveFunc func(uti string) ([]byte, error)
+type resolveFunc func() (string, []byte, revision, error)
 
 func syncText(ctx context.Context, request requestFunc, resolve resolveFunc, events <-chan struct{}, url string, limit int, images bool) error {
 	ctx, cancel := context.WithCancel(ctx)
@@ -200,13 +199,14 @@ func syncText(ctx context.Context, request requestFunc, resolve resolveFunc, eve
 		}
 		seen = info.revision
 		if images && info.firstTypeIsImage() && resolve != nil {
-			uti := info.firstImageUTI()
-			payload, err := resolve(uti)
+			mime, payload, resolved, err := resolve()
 			if err != nil {
 				log.Printf("iPhone image resolve failed: %v", err)
 				continue
 			}
-			mime := mimeForUTI(uti)
+			if resolved != info.revision {
+				continue
+			}
 			if len(payload) > 0 && len(payload) <= limit {
 				if client.PushImage(ctx, mime, payload) != nil {
 					return errors.New("could not send phone image to the local UClip daemon")

@@ -132,7 +132,7 @@ func (c Client) Subscribe(ctx context.Context, limit int) (<-chan Item, error) {
 	}
 
 	scanner := bufio.NewScanner(resp.Body)
-	scanner.Buffer(nil, 2*limit+4096)
+	scanner.Buffer(nil, 6*limit+4096)
 	if resp.StatusCode != 200 || !scanner.Scan() || scanner.Text() != ": connected" {
 		resp.Body.Close()
 		return nil, errors.New("local UClip daemon did not open a live clipboard stream")

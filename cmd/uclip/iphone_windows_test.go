@@ -35,7 +35,7 @@ func TestStartIPhoneIgnoresCopiedLinuxService(t *testing.T) {
 	}
 	started := make(chan string, 1)
 	oldRun := runIPhoneBridge
-	runIPhoneBridge = func(ctx context.Context, id string, _ bool, _, _ int) error {
+	runIPhoneBridge = func(ctx context.Context, id string, _ bool, _, _ int, _ bool) error {
 		started <- id
 		<-ctx.Done()
 		return nil
