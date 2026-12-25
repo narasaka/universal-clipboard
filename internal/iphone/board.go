@@ -12,6 +12,33 @@ type dict = map[string]any
 
 var textTypes = []string{"public.utf8-plain-text", "public.plain-text", "public.text"}
 
+var imageTypes = []struct{ uti, mime string }{
+	{"public.jpeg", "image/jpeg"},
+	{"public.png", "image/png"},
+	{"com.compuserve.gif", "image/gif"},
+	{"org.webmproject.webp", "image/webp"},
+	{"public.heic", "image/heic"},
+	{"public.tiff", "image/tiff"},
+}
+
+func mimeForUTI(uti string) string {
+	for _, t := range imageTypes {
+		if t.uti == uti {
+			return t.mime
+		}
+	}
+	return ""
+}
+
+func utiForMIME(mime string) string {
+	for _, t := range imageTypes {
+		if t.mime == mime {
+			return t.uti
+		}
+	}
+	return ""
+}
+
 type revision struct {
 	nonce string
 	count int64
@@ -48,6 +75,50 @@ func (s snapshot) text() string {
 		}
 	}
 	return ""
+}
+
+func (s snapshot) firstTypeIsImage() bool {
+	for _, raw := range s.items {
+		item, _ := raw.(dict)
+		types, _ := item["types"].([]any)
+		if len(types) == 0 {
+			continue
+		}
+		first, _ := types[0].(string)
+		return mimeForUTI(first) != "" || first == "com.apple.uikit.image"
+	}
+	return false
+}
+
+func (s snapshot) firstImageUTI() string {
+	for _, raw := range s.items {
+		item, _ := raw.(dict)
+		types, _ := item["types"].([]any)
+		for _, t := range imageTypes {
+			for _, v := range types {
+				if name, _ := v.(string); name == t.uti {
+					return t.uti
+				}
+			}
+		}
+		return ""
+	}
+	return ""
+}
+
+func (s snapshot) image() (string, []byte) {
+	for _, raw := range s.items {
+		item, _ := raw.(dict)
+		data, _ := item["data"].(dict)
+		for _, t := range imageTypes {
+			entry, _ := data[t.uti].(dict)
+			b, _ := entry["data"].([]byte)
+			if len(b) > 0 {
+				return t.mime, b
+			}
+		}
+	}
+	return "", nil
 }
 
 func (s snapshot) listsTextAfterRichFormat() bool {
@@ -101,4 +172,10 @@ func setText(text string) dict {
 		data[name] = dict{"data": payload}
 	}
 	return dict{"command": "SET", "pasteboardName": "general", "sourceMetadata": nil, "items": []any{dict{"types": textTypes, "data": data}}}
+}
+
+func setImage(mime string, payload []byte) dict {
+	uti := utiForMIME(mime)
+	data := dict{uti: dict{"data": payload}}
+	return dict{"command": "SET", "pasteboardName": "general", "sourceMetadata": nil, "items": []any{dict{"types": []string{uti}, "data": data}}}
 }

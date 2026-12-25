@@ -141,7 +141,7 @@ func runIPhone(ctx context.Context, c *cli.Command) error {
 	if !cfg.IPhoneEnabled {
 		return errors.New("iPhone sync is paused. Run uclip start --iphone to resume")
 	}
-	return iphone.Run(ctx, id, c.Bool("wifi"), cfg.Port, cfg.MaxPayloadBytes())
+	return iphone.Run(ctx, id, c.Bool("wifi"), cfg.Port, cfg.MaxPayloadBytes(), cfg.SyncImages)
 }
 
 // Update only the selected setting. Preserve other fields, including ones

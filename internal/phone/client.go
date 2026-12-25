@@ -4,6 +4,7 @@ package phone
 import (
 	"bufio"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net"
@@ -44,36 +45,70 @@ var daemon = &http.Client{
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
 
-func (c Client) desktopCopies(ctx context.Context, scanner *bufio.Scanner, limit int, out chan<- string) {
+type Item struct {
+	Kind string
+	MIME string
+	Text string
+	Data []byte
+}
+
+func (c Client) desktopCopies(ctx context.Context, scanner *bufio.Scanner, limit int, out chan<- Item) {
 	defer close(out)
 	for scanner.Scan() {
 		line, ok := strings.CutPrefix(scanner.Text(), "data: ")
 		if !ok {
 			continue
 		}
-		var item struct{ Origin, Text string }
+		var item struct {
+			Origin string `json:"origin"`
+			Kind   string `json:"kind"`
+			MIME   string `json:"mime"`
+			Text   string `json:"text"`
+			Data   string `json:"data"`
+		}
 		if json.Unmarshal([]byte(line), &item) != nil {
 			return
 		}
-		if item.Origin == c.Origin || item.Text == "" || len(item.Text) > limit {
+		if item.Origin == c.Origin {
+			continue
+		}
+		outItem := Item{Kind: item.Kind, MIME: item.MIME, Text: item.Text}
+		if outItem.Kind == "" {
+			outItem.Kind = "text"
+		}
+		if outItem.Kind == "image" {
+			data, err := base64.StdEncoding.DecodeString(item.Data)
+			if err != nil || len(data) == 0 || len(data) > limit {
+				continue
+			}
+			outItem.Data = data
+		} else if item.Text == "" || len(item.Text) > limit {
 			continue
 		}
 		select {
 		case <-ctx.Done():
 			return
-		case out <- item.Text:
+		case out <- outItem:
 		}
 	}
 }
 
 func (c Client) Push(ctx context.Context, text string) error {
+	return c.push(ctx, "text/plain;charset=utf-8", []byte(text))
+}
+
+func (c Client) PushImage(ctx context.Context, mime string, data []byte) error {
+	return c.push(ctx, mime, data)
+}
+
+func (c Client) push(ctx context.Context, contentType string, payload []byte) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.URL+"/push", strings.NewReader(text))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.URL+"/push", strings.NewReader(string(payload)))
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Content-Type", "text/plain;charset=utf-8")
+	req.Header.Set("Content-Type", contentType)
 	resp, err := daemon.Do(req)
 	if err != nil {
 		return err
@@ -86,7 +121,7 @@ func (c Client) Push(ctx context.Context, text string) error {
 }
 
 // Subscribe returns only new copies. Cancel ctx to close the stream.
-func (c Client) Subscribe(ctx context.Context, limit int) (<-chan string, error) {
+func (c Client) Subscribe(ctx context.Context, limit int) (<-chan Item, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.URL+"/stream", nil)
 	if err != nil {
 		return nil, err
@@ -97,12 +132,12 @@ func (c Client) Subscribe(ctx context.Context, limit int) (<-chan string, error)
 	}
 
 	scanner := bufio.NewScanner(resp.Body)
-	scanner.Buffer(nil, 6*limit+4096) // JSON can escape a single byte as \uXXXX.
+	scanner.Buffer(nil, 2*limit+4096)
 	if resp.StatusCode != 200 || !scanner.Scan() || scanner.Text() != ": connected" {
 		resp.Body.Close()
 		return nil, errors.New("local UClip daemon did not open a live clipboard stream")
 	}
-	copies := make(chan string)
+	copies := make(chan Item)
 	go func() { defer resp.Body.Close(); c.desktopCopies(ctx, scanner, limit, copies) }()
 	return copies, nil
 }
