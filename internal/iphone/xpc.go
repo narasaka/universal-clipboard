@@ -27,8 +27,8 @@ func connectXPC(conn net.Conn, replyStream uint32) (*remoteXPC, error) {
 		return nil, err
 	}
 	f := http2.NewFramer(conn, conn)
-	const receiveWindow = 1 << 20
-	if err := f.WriteSettings(http2.Setting{ID: http2.SettingInitialWindowSize, Val: receiveWindow}); err != nil {
+	const receiveWindow = 16 << 20
+	if err := f.WriteSettings(http2.Setting{ID: http2.SettingMaxConcurrentStreams, Val: 100}, http2.Setting{ID: http2.SettingInitialWindowSize, Val: receiveWindow}); err != nil {
 		return nil, err
 	}
 	if err := f.WriteWindowUpdate(0, receiveWindow-65535); err != nil {

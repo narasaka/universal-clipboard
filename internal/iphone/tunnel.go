@@ -13,6 +13,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/danielpaulus/go-ios/ios/xpc"
+	"github.com/google/uuid"
+
 	"gvisor.dev/gvisor/pkg/buffer"
 	"gvisor.dev/gvisor/pkg/tcpip"
 	"gvisor.dev/gvisor/pkg/tcpip/adapters/gonet"
@@ -76,7 +79,7 @@ func openTunnel(ctx context.Context, conn net.Conn) (*tunnel, error) {
 		NetworkProtocols:   []stack.NetworkProtocolFactory{ipv6.NewProtocol},
 		TransportProtocols: []stack.TransportProtocolFactory{tcp.NewProtocol},
 	})
-	link := channel.New(128, client.MTU, "")
+	link := channel.New(8192, client.MTU, "")
 	if err := s.CreateNIC(1, link); err != nil {
 		s.Close()
 		return nil, errors.New(err.String())
@@ -157,6 +160,19 @@ func (t *tunnel) services(ctx context.Context, id string) (deviceServices, error
 	defer c.Close()
 	x, err := connectXPC(c, 1)
 	if err != nil {
+		return deviceServices{}, err
+	}
+	handshake := dict{
+		"MessageType":              "Handshake",
+		"MessagingProtocolVersion": uint64(7),
+		"UUID":                     uuid.New(),
+		"Properties": dict{
+			"RemoteXPCVersionFlags":      uint64(0x0100000000000006),
+			"SensitivePropertiesVisible": true,
+		},
+		"Services": dict{},
+	}
+	if err := x.send(1, xpc.Message{Flags: xpc.AlwaysSetFlag | xpc.DataFlag, Id: 1, Body: handshake}); err != nil {
 		return deviceServices{}, err
 	}
 	reply, err := x.receive()
