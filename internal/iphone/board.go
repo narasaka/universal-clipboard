@@ -1,7 +1,12 @@
 package iphone
 
 import (
+	"bytes"
 	"errors"
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	"image/png"
 	"net"
 	"slices"
 	"time"
@@ -13,8 +18,8 @@ type dict = map[string]any
 var textTypes = []string{"public.utf8-plain-text", "public.plain-text", "public.text"}
 
 var imageTypes = []struct{ uti, mime string }{
-	{"public.jpeg", "image/jpeg"},
 	{"public.png", "image/png"},
+	{"public.jpeg", "image/jpeg"},
 	{"com.compuserve.gif", "image/gif"},
 	{"org.webmproject.webp", "image/webp"},
 	{"public.heic", "image/heic"},
@@ -114,11 +119,26 @@ func (s snapshot) image() (string, []byte) {
 			entry, _ := data[t.uti].(dict)
 			b, _ := entry["data"].([]byte)
 			if len(b) > 0 {
-				return t.mime, b
+				return normalizeImage(t.mime, b)
 			}
 		}
 	}
 	return "", nil
+}
+
+func normalizeImage(mime string, data []byte) (string, []byte) {
+	if mime == "image/png" {
+		return mime, data
+	}
+	img, _, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
+		return mime, data
+	}
+	var buf bytes.Buffer
+	if png.Encode(&buf, img) != nil {
+		return mime, data
+	}
+	return "image/png", buf.Bytes()
 }
 
 func (s snapshot) listsTextAfterRichFormat() bool {
