@@ -154,6 +154,8 @@ func syncText(ctx context.Context, request requestFunc, resolve resolveFunc, eve
 		return errors.New("could not read the iPhone pasteboard revision")
 	}
 	seen := initial.revision
+	var failedRevision revision
+	failures := 0
 	client := phone.Client{URL: url + "/v1/ios", Origin: origin}
 	copies, err := client.Subscribe(ctx, limit)
 	if err != nil {
@@ -197,19 +199,29 @@ func syncText(ctx context.Context, request requestFunc, resolve resolveFunc, eve
 		if info.revision == seen {
 			continue
 		}
+		previous := seen
 		seen = info.revision
 		if images && info.firstTypeIsImage() && resolve != nil {
 			mime, payload, resolved, err := resolve()
 			if err != nil {
 				log.Printf("iPhone image resolve failed: %v", err)
+				if failedRevision == info.revision {
+					failures++
+				} else {
+					failedRevision, failures = info.revision, 1
+				}
+				if failures < 3 {
+					seen = previous
+				}
 				continue
 			}
 			if resolved != info.revision {
 				continue
 			}
 			if len(payload) > 0 && len(payload) <= limit {
-				if client.PushImage(ctx, mime, payload) != nil {
-					return errors.New("could not send phone image to the local UClip daemon")
+				if err := client.PushImage(ctx, mime, payload); err != nil {
+					log.Printf("iPhone image not accepted by daemon (is it started with --images?): %v", err)
+					continue
 				}
 				log.Printf("sent iPhone image to desktop: %s %d bytes", mime, len(payload))
 			} else {
