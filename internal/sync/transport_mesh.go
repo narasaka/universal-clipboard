@@ -3,6 +3,7 @@ package sync
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -593,13 +594,23 @@ func (m *MeshTransport) handlePhoneStream(w http.ResponseWriter, r *http.Request
 			_, _ = fmt.Fprintf(w, ": keepalive\n\n")
 			flusher.Flush()
 		case item := <-ch:
-			if item.Kind != protocol.KindText || len(item.Data) == 0 {
+			if len(item.Data) == 0 || (item.Kind != protocol.KindText && item.Kind != protocol.KindImage) {
 				continue
 			}
-			payload, err := json.Marshal(map[string]string{
-				"text":   string(item.Data),
+			if item.Kind == protocol.KindImage && !m.cfg.SyncImages {
+				continue
+			}
+			fields := map[string]string{
+				"kind":   string(item.Kind),
 				"origin": item.OriginName,
-			})
+			}
+			if item.Kind == protocol.KindImage {
+				fields["mime"] = item.MIMEType
+				fields["data"] = base64.StdEncoding.EncodeToString(item.Data)
+			} else {
+				fields["text"] = string(item.Data)
+			}
+			payload, err := json.Marshal(fields)
 			if err != nil {
 				continue
 			}
@@ -623,8 +634,10 @@ func (m *MeshTransport) handlePhonePush(w http.ResponseWriter, r *http.Request, 
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	if protocol.NormalizeMIME(r.Header.Get("Content-Type")) != "text/plain" {
-		http.Error(w, "expected plain text", http.StatusUnsupportedMediaType)
+	mime := protocol.NormalizeMIME(r.Header.Get("Content-Type"))
+	isImage := strings.HasPrefix(mime, "image/")
+	if mime != "text/plain" && !(isImage && m.cfg.SyncImages) {
+		http.Error(w, "expected plain text or image", http.StatusUnsupportedMediaType)
 		return
 	}
 	data, err := protocol.ReadLimited(r.Body, m.cfg.MaxPayloadBytes())
@@ -637,7 +650,11 @@ func (m *MeshTransport) handlePhonePush(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	item := &protocol.ClipboardItem{Kind: protocol.KindText, Data: data}
+	kind := protocol.KindText
+	if isImage {
+		kind = protocol.KindImage
+	}
+	item := &protocol.ClipboardItem{Kind: kind, MIMEType: mime, Data: data}
 	item.Finalize(device, platform, origin)
 	if _, err := m.engine.HandleRemoteItem(r.Context(), item, true); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)

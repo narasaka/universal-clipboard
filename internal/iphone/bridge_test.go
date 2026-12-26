@@ -94,7 +94,7 @@ func TestLiveOnlyTextSync(t *testing.T) {
 		}
 		return reply, nil
 	}
-	err := syncText(ctx, request, events, server.URL, 100)
+	err := syncText(ctx, request, nil, events, server.URL, 100, false)
 	if err == nil || err.Error() != "iPhone notifications stopped" {
 		t.Fatalf("sync: %v", err)
 	}
@@ -186,7 +186,7 @@ func TestSyncTextListedAfterRichFormats(t *testing.T) {
 				count := int64(min(len(policies), 2))
 				return snapshot{revision{"board", count}, []any{dict{"types": tc.types, "data": data}}}, nil
 			}
-			err := syncText(ctx, request, events, server.URL, 100)
+			err := syncText(ctx, request, nil, events, server.URL, 100, false)
 			if err == nil || err.Error() != "iPhone notifications stopped" {
 				t.Fatalf("sync: %v", err)
 			}
@@ -210,7 +210,7 @@ func TestRejectReplayAndClosedStream(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprintln(w, first) }))
 			defer server.Close()
 			calls := 0
-			err := syncText(t.Context(), func(dict) (snapshot, error) { calls++; return snapshot{}, nil }, nil, server.URL, 100)
+			err := syncText(t.Context(), func(dict) (snapshot, error) { calls++; return snapshot{}, nil }, nil, nil, server.URL, 100, false)
 			if err == nil || calls != 1 {
 				t.Fatalf("calls=%d err=%v", calls, err)
 			}

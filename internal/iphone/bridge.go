@@ -16,10 +16,10 @@ import (
 const changed = "com.apple.pasteboard.notify.changed"
 const origin = "iPhone (CoreDevice)"
 
-func Run(ctx context.Context, id string, wifi bool, port, limit int) error {
+func Run(ctx context.Context, id string, wifi bool, port, limit int, images bool) error {
 	// A successful mount changes the advertised services. Reopen the
 	// tunnel once, including when running without a service manager.
-	err := runBridge(ctx, id, wifi, port, limit, true)
+	err := runBridge(ctx, id, wifi, port, limit, images, true)
 	if err != nil {
 		return err
 	}
@@ -27,11 +27,11 @@ func Run(ctx context.Context, id string, wifi bool, port, limit int) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	case <-time.After(3 * time.Second):
-		return runBridge(ctx, id, wifi, port, limit, false)
+		return runBridge(ctx, id, wifi, port, limit, images, false)
 	}
 }
 
-func runBridge(ctx context.Context, id string, wifi bool, port, limit int, allowMount bool) error {
+func runBridge(ctx context.Context, id string, wifi bool, port, limit int, images, allowMount bool) error {
 	var proxy net.Conn
 	var device ios.DeviceEntry
 	for waiting := false; ; waiting = true {
@@ -105,7 +105,24 @@ func runBridge(ctx context.Context, id string, wifi bool, port, limit int, allow
 	}
 	events := make(chan struct{}, 1)
 	go watchPhone(ctx, notes, events)
-	return syncText(ctx, boardClient(conn, client), events, fmt.Sprintf("http://127.0.0.1:%d", port), limit)
+	resolve := func() (string, []byte, revision, error) {
+		fresh, err := tun.dial(ctx, ports.board)
+		if err != nil {
+			return "", nil, revision{}, err
+		}
+		defer fresh.Close()
+		freshClient, err := connectXPC(fresh, 3)
+		if err != nil {
+			return "", nil, revision{}, err
+		}
+		snap, err := boardClientTimeout(fresh, freshClient, 30*time.Second)(pull("allResolved"))
+		if err != nil {
+			return "", nil, revision{}, err
+		}
+		mime, data := snap.image()
+		return mime, data, snap.revision, nil
+	}
+	return syncText(ctx, boardClient(conn, client), resolve, events, fmt.Sprintf("http://127.0.0.1:%d", port), limit, images)
 }
 
 func watchPhone(ctx context.Context, notes ios.PlistCodecReadWriter, events chan<- struct{}) {
@@ -127,7 +144,9 @@ func watchPhone(ctx context.Context, notes ios.PlistCodecReadWriter, events chan
 
 // A single loop owns the board. Even if a notification arrives during SET,
 // its revision is recorded before the next PULL can run.
-func syncText(ctx context.Context, request requestFunc, events <-chan struct{}, url string, limit int) error {
+type resolveFunc func() (string, []byte, revision, error)
+
+func syncText(ctx context.Context, request requestFunc, resolve resolveFunc, events <-chan struct{}, url string, limit int, images bool) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	initial, err := request(pull("allPromised"))
@@ -135,23 +154,33 @@ func syncText(ctx context.Context, request requestFunc, events <-chan struct{}, 
 		return errors.New("could not read the iPhone pasteboard revision")
 	}
 	seen := initial.revision
+	var failedRevision revision
+	failures := 0
 	client := phone.Client{URL: url + "/v1/ios", Origin: origin}
 	copies, err := client.Subscribe(ctx, limit)
 	if err != nil {
 		return err
 	}
-	log.Print("Ready for native text copy and paste.")
+	log.Printf("Ready for native copy and paste (images=%v).", images)
 	ticker := time.NewTicker(20 * time.Second)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case text, ok := <-copies:
+		case item, ok := <-copies:
 			if !ok {
 				return errors.New("UClip stream closed")
 			}
-			result, err := request(setText(text))
+			var result snapshot
+			var err error
+			if item.Kind == "image" && images {
+				result, err = request(setImage(item.MIME, item.Data))
+			} else if item.Kind == "text" {
+				result, err = request(setText(item.Text))
+			} else {
+				continue
+			}
 			if err != nil {
 				return errors.New("could not write the iPhone pasteboard")
 			}
@@ -170,7 +199,36 @@ func syncText(ctx context.Context, request requestFunc, events <-chan struct{}, 
 		if info.revision == seen {
 			continue
 		}
+		previous := seen
 		seen = info.revision
+		if images && info.firstTypeIsImage() && resolve != nil {
+			mime, payload, resolved, err := resolve()
+			if err != nil {
+				log.Printf("iPhone image resolve failed: %v", err)
+				if failedRevision == info.revision {
+					failures++
+				} else {
+					failedRevision, failures = info.revision, 1
+				}
+				if failures < 3 {
+					seen = previous
+				}
+				continue
+			}
+			if resolved != info.revision {
+				continue
+			}
+			if len(payload) > 0 && len(payload) <= limit {
+				if err := client.PushImage(ctx, mime, payload); err != nil {
+					log.Printf("iPhone image not accepted by daemon (is it started with --images?): %v", err)
+					continue
+				}
+				log.Printf("sent iPhone image to desktop: %s %d bytes", mime, len(payload))
+			} else {
+				log.Printf("iPhone image skipped: mime=%q bytes=%d limit=%d", mime, len(payload), limit)
+			}
+			continue
+		}
 		if !info.offersText() {
 			continue
 		}
