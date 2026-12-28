@@ -55,7 +55,23 @@ uclip status
 
 If new terminals don't find `uclip`, add the source install's `export PATH="$HOME/.local/bin:$PATH"` line to `~/.bashrc` for Bash or `~/.zshrc` for Zsh. Use your custom `BINDIR` in place of `~/.local/bin` if you set one.
 
+### Linux app
+
+On Linux, you can set up and manage UClip in a window instead of a terminal. The app walks you through setup, tests the first copy with your phone, and then shows your devices. It runs the same `uclip` commands, so you can switch between the two at any time.
+
+The app is an early preview that builds from source. Install [Rust](https://rustup.rs) alongside Go, Git and Make, then run:
+
+```bash
+git clone https://github.com/narasaka/universal-clipboard.git
+cd universal-clipboard
+make install-gui
+```
+
+Open **UClip** from your app launcher, or run `uclip-gui`. To preview the setup without changing anything on your computer, run `uclip-gui --demo`.
+
 ## Setup
+
+The Linux app covers the steps below. To use the terminal, follow the section for your device.
 
 ### iPhone with Linux or Windows
 
@@ -155,6 +171,7 @@ On Linux, follow live logs with `journalctl --user -u uclip -f` and check servic
 - `make build` compiles `dist/uclip`, or `dist/uclip.exe` on Windows.
 - `make build-all` cross-compiles Linux, macOS, and Windows binaries for amd64 and arm64 into `dist/`, such as `dist/uclip-windows-arm64.exe`. Releases do not include these binaries. `go install` and `uclip upgrade` build UClip from source.
 - `make test` runs the Go test suite with race detection. Run `make test-iphone` or `make test-android` to test one phone bridge with simulated devices.
+- `make build-gui` compiles the Linux app to `dist/uclip-gui`. `make demo-gui` runs it with simulated devices, and `make test-gui` runs its tests. Debug builds can render any screen without a display, for example `uclip-gui --demo --scene trust --snap trust.png`. List the screens with `--list-scenes`.
 - `make android-server` rebuilds `internal/android/uclip-server.dex`. This target requires JDK 17, Android SDK platform 36, and build-tools 36.0.0.
 
 ## License

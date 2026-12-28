@@ -1,0 +1,193 @@
+use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::thread;
+use std::time::Duration;
+
+use rune::Waker;
+
+use crate::cli::{self, Setup};
+use crate::demo::Demo;
+use crate::event::Event;
+use crate::pairing::{Device, Link};
+use crate::snapshot::Snapshot;
+
+const STATUS_INTERVAL: Duration = Duration::from_millis(1500);
+const RUNNING_IN_TERMINAL: &str =
+    "UClip is still running in a terminal. Press Ctrl+C there to stop it";
+const MISSING_CLI_INTERVAL: Duration = Duration::from_secs(3);
+
+pub enum Backend {
+    Idle,
+    Live(Live),
+    Demo(Demo),
+}
+
+impl Backend {
+    pub fn start_setup(&mut self, device: Device, link: Link, run: u64, now: f64) {
+        match self {
+            Backend::Idle => {}
+            Backend::Live(live) => live.start_setup(device, link, run),
+            Backend::Demo(demo) => demo.start_setup(device, link, run, now),
+        }
+    }
+
+    pub fn cancel_setup(&mut self) {
+        match self {
+            Backend::Idle => {}
+            Backend::Live(live) => live.setup = None,
+            Backend::Demo(demo) => demo.cancel_setup(),
+        }
+    }
+
+    pub fn run(&mut self, args: &[&str], now: f64) {
+        match self {
+            Backend::Idle => {}
+            Backend::Live(live) => live.run(args),
+            Backend::Demo(demo) => demo.run(args, now),
+        }
+    }
+
+    pub fn expect_copy_from(&mut self, device: Device, now: f64) {
+        if let Backend::Demo(demo) = self {
+            demo.expect_copy_from(device, now);
+        }
+    }
+
+    pub fn next_event(&mut self, now: f64) -> Option<Event> {
+        match self {
+            Backend::Idle => None,
+            Backend::Live(live) => live.next_event(),
+            Backend::Demo(demo) => demo.next_event(now),
+        }
+    }
+
+    pub fn next_due(&self) -> Option<f64> {
+        match self {
+            Backend::Demo(demo) => demo.next_due(),
+            _ => None,
+        }
+    }
+}
+
+enum Request {
+    Run(Vec<String>),
+}
+
+enum Report {
+    Ready(PathBuf),
+    Event(Event),
+}
+
+pub struct Live {
+    bin: Option<PathBuf>,
+    setup: Option<Setup>,
+    reports: Receiver<Report>,
+    requests: Sender<Request>,
+    setup_events: Receiver<Event>,
+    setup_sender: Sender<Event>,
+    wake: Waker,
+}
+
+impl Live {
+    pub fn start(wake: Waker) -> Live {
+        let (report, reports) = channel();
+        let (requests, inbox) = channel();
+        let (setup_sender, setup_events) = channel();
+        let worker_wake = wake.clone();
+        thread::spawn(move || worker(report, inbox, worker_wake));
+        Live {
+            bin: None,
+            setup: None,
+            reports,
+            requests,
+            setup_events,
+            setup_sender,
+            wake,
+        }
+    }
+
+    fn start_setup(&mut self, device: Device, link: Link, run: u64) {
+        self.setup = None;
+        let Some(bin) = &self.bin else { return };
+        let args = device.setup_args(link);
+        let started = Setup::start(
+            bin,
+            &args,
+            run,
+            self.setup_sender.clone(),
+            self.wake.clone(),
+        );
+        match started {
+            Ok(setup) => self.setup = Some(setup),
+            Err(error) => {
+                let _ = self.setup_sender.send(Event::SetupFinished {
+                    run,
+                    result: Err(error),
+                });
+            }
+        }
+    }
+
+    fn run(&self, args: &[&str]) {
+        let args = args.iter().map(|arg| arg.to_string()).collect();
+        let _ = self.requests.send(Request::Run(args));
+    }
+
+    fn next_event(&mut self) -> Option<Event> {
+        if let Ok(event) = self.setup_events.try_recv() {
+            return Some(event);
+        }
+        match self.reports.try_recv().ok()? {
+            Report::Ready(bin) => {
+                self.bin = Some(bin);
+                Some(Event::CliChecked { found: true })
+            }
+            Report::Event(event) => Some(event),
+        }
+    }
+}
+
+fn worker(report: Sender<Report>, requests: Receiver<Request>, wake: Waker) {
+    let send = |message| {
+        let alive = report.send(message).is_ok();
+        wake();
+        alive
+    };
+    let bin = loop {
+        if let Some(bin) = cli::locate() {
+            break bin;
+        }
+        if !send(Report::Event(Event::CliChecked { found: false })) {
+            return;
+        }
+        thread::sleep(MISSING_CLI_INTERVAL);
+    };
+    let mut last = Snapshot::collect(&bin);
+    if !send(Report::Event(Event::Snapshot(last.clone()))) || !send(Report::Ready(bin.clone())) {
+        return;
+    }
+    loop {
+        let acted = match requests.recv_timeout(STATUS_INTERVAL) {
+            Ok(Request::Run(args)) => {
+                let args: Vec<&str> = args.iter().map(String::as_str).collect();
+                let mut result = cli::run(&bin, &args).map(|_| ());
+                if result.is_ok() && args == ["stop"] && Snapshot::collect(&bin).daemon.is_some() {
+                    result = Err(RUNNING_IN_TERMINAL.into());
+                }
+                if let Err(error) = result
+                    && !send(Report::Event(Event::ActionFailed(error)))
+                {
+                    return;
+                }
+                true
+            }
+            Err(RecvTimeoutError::Timeout) => false,
+            Err(RecvTimeoutError::Disconnected) => return,
+        };
+        let snapshot = Snapshot::collect(&bin);
+        if (acted || snapshot != last) && !send(Report::Event(Event::Snapshot(snapshot.clone()))) {
+            return;
+        }
+        last = snapshot;
+    }
+}

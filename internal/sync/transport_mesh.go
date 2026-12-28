@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/narasaka/universal-clipboard/internal/config"
@@ -45,6 +46,9 @@ type MeshTransport struct {
 	mu      sync.RWMutex
 	peers   map[string]*peerState // keyed by addr host:port
 	servers []*http.Server
+
+	iphoneStreams  atomic.Int32
+	androidStreams atomic.Int32
 }
 
 type peerState struct {
@@ -449,11 +453,11 @@ func (m *MeshTransport) routes() http.Handler {
 
 	if m.cfg.IPhoneEnabled {
 		mux.HandleFunc("POST /v1/ios/push", m.handleIOSPush)
-		mux.HandleFunc("GET /v1/ios/stream", m.handlePhoneStream)
+		mux.HandleFunc("GET /v1/ios/stream", m.phoneStreamHandler(&m.iphoneStreams))
 	}
 	if m.cfg.AndroidEnabled {
 		mux.HandleFunc("POST /v1/android/push", m.handleAndroidPush)
-		mux.HandleFunc("GET /v1/android/stream", m.handlePhoneStream)
+		mux.HandleFunc("GET /v1/android/stream", m.phoneStreamHandler(&m.androidStreams))
 	}
 	return mux
 }
@@ -507,6 +511,10 @@ func (m *MeshTransport) handleStatus(w http.ResponseWriter, r *http.Request) {
 		"stats":      m.engine.Stats(),
 		"sync_peers": m.PeerStatuses(),
 		"tailscale":  tsInfo,
+		"phones": map[string]bool{
+			"iphone":  m.iphoneStreams.Load() > 0,
+			"android": m.androidStreams.Load() > 0,
+		},
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(resp)
@@ -561,8 +569,14 @@ func (m *MeshTransport) handleClipboardLatest(w http.ResponseWriter, r *http.Req
 	_, _ = w.Write(pkt)
 }
 
+func (m *MeshTransport) phoneStreamHandler(active *atomic.Int32) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		m.handlePhoneStream(w, r, active)
+	}
+}
+
 // Subscribe before acknowledging the connection. Never replay an old copy on reconnect.
-func (m *MeshTransport) handlePhoneStream(w http.ResponseWriter, r *http.Request) {
+func (m *MeshTransport) handlePhoneStream(w http.ResponseWriter, r *http.Request, active *atomic.Int32) {
 	if !isLoopback(r) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
@@ -579,6 +593,8 @@ func (m *MeshTransport) handlePhoneStream(w http.ResponseWriter, r *http.Request
 
 	ch, unsub := m.engine.Subscribe()
 	defer unsub()
+	active.Add(1)
+	defer active.Add(-1)
 
 	_, _ = fmt.Fprint(w, ": connected\n\n")
 	flusher.Flush()

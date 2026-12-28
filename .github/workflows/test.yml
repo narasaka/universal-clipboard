@@ -16,6 +16,19 @@ jobs:
       - run: go vet ./...
       - run: go test -race ./...
       - run: make build-all
+  gui:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            gui/target
+          key: gui-${{ hashFiles('gui/Cargo.lock') }}
+      - run: rustup update stable && rustup default stable
+      - run: make test-gui
   windows:
     runs-on: windows-latest
     steps:
