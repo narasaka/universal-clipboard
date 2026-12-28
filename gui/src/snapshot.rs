@@ -6,6 +6,7 @@ use serde::Deserialize;
 use crate::cli;
 
 const DEFAULT_PORT: u16 = 8377;
+const STATUS_TIMEOUT: &str = "5";
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Snapshot {
@@ -116,9 +117,19 @@ impl Snapshot {
         let mut snapshot = Snapshot::saved(&cli::config_home().join("uclip"));
         snapshot.installed = cli::service_unit().exists();
         let port = read_json::<Config>(&cli::config_home().join("uclip/config.json")).port();
-        snapshot.daemon = cli::run(bin, &["status", "--json", "--port", &port.to_string()])
-            .ok()
-            .and_then(|body| serde_json::from_str(&body).ok());
+        snapshot.daemon = cli::run(
+            Path::new("timeout"),
+            &[
+                STATUS_TIMEOUT,
+                &bin.to_string_lossy(),
+                "status",
+                "--json",
+                "--port",
+                &port.to_string(),
+            ],
+        )
+        .ok()
+        .and_then(|body| serde_json::from_str(&body).ok());
         snapshot
     }
 
