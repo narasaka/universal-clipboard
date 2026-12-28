@@ -59,7 +59,8 @@ pub struct Peer {
 #[serde(default)]
 struct Config {
     port: u16,
-    iphone_enabled: bool,
+    iphone_enabled: Option<bool>,
+    shortcuts_enabled: Option<bool>,
     android_enabled: bool,
 }
 
@@ -67,9 +68,26 @@ impl Default for Config {
     fn default() -> Self {
         Config {
             port: DEFAULT_PORT,
-            iphone_enabled: true,
+            iphone_enabled: None,
+            shortcuts_enabled: None,
             android_enabled: true,
         }
+    }
+}
+
+impl Config {
+    fn port(&self) -> u16 {
+        if self.port == 0 {
+            DEFAULT_PORT
+        } else {
+            self.port
+        }
+    }
+
+    fn iphone_enabled(&self) -> bool {
+        self.iphone_enabled
+            .or(self.shortcuts_enabled)
+            .unwrap_or(true)
     }
 }
 
@@ -97,7 +115,7 @@ impl Snapshot {
     pub fn collect(bin: &Path) -> Snapshot {
         let mut snapshot = Snapshot::saved(&cli::config_home().join("uclip"));
         snapshot.installed = cli::service_unit().exists();
-        let port = read_json::<Config>(&cli::config_home().join("uclip/config.json")).port;
+        let port = read_json::<Config>(&cli::config_home().join("uclip/config.json")).port();
         snapshot.daemon = cli::run(bin, &["status", "--json", "--port", &port.to_string()])
             .ok()
             .and_then(|body| serde_json::from_str(&body).ok());
@@ -108,7 +126,7 @@ impl Snapshot {
         let config: Config = read_json(&dir.join("config.json"));
         let iphone = dir.join("iphone.udid").exists().then(|| Phone {
             wifi: read_json::<IPhoneSettings>(&dir.join("iphone.json")).wifi,
-            enabled: config.iphone_enabled,
+            enabled: config.iphone_enabled(),
         });
         let pairing: AndroidPairing = read_json(&dir.join("android.json"));
         let android = (!pairing.serial.is_empty()).then_some(Phone {
@@ -131,5 +149,18 @@ impl Snapshot {
             .as_ref()
             .and_then(|daemon| daemon.sync_peers.as_deref())
             .unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn config_fallbacks_match_the_cli() {
+        let config = |json| serde_json::from_str::<Config>(json).unwrap();
+        assert_eq!(config(r#"{"port":0}"#).port(), DEFAULT_PORT);
+        assert!(!config(r#"{"shortcuts_enabled":false}"#).iphone_enabled());
+        assert!(config(r#"{"shortcuts_enabled":false,"iphone_enabled":true}"#).iphone_enabled());
     }
 }

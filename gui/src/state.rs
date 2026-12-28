@@ -114,15 +114,15 @@ impl State {
         match event {
             Event::CliChecked { found } => self.cli_found = Some(found),
             Event::Snapshot(snapshot) => self.observe(snapshot),
-            Event::SetupLine { run, line } if run == self.run => {
+            Event::SetupLine { run, line } if run == self.run && self.stage != Stage::Start => {
                 if let Some(stage) = pairing::stage_for_line(&line) {
                     self.stage = stage;
                 }
             }
             Event::SetupFinished { run, result } if run == self.run => self.finish_setup(result),
             Event::SetupLine { .. } | Event::SetupFinished { .. } => {}
+            Event::Copied => self.greeted = true,
             Event::ActionFailed(error) => {
-                self.greeted = false;
                 self.notice = Some(pairing::explain(&error, self.distro).message);
             }
         }
@@ -132,7 +132,7 @@ impl State {
         if let Some(daemon) = &snapshot.daemon {
             let stats = &daemon.stats;
             if self.screen == Screen::Done
-                && self.device.sent(&stats.last_origin)
+                && self.device.origin() == Some(&stats.last_origin)
                 && stats.last_sync_at != self.baseline_sync
             {
                 self.arrived = true;
@@ -256,7 +256,6 @@ impl State {
 
     pub fn send_greeting(&mut self) {
         self.notice = None;
-        self.greeted = true;
         self.backend.run(&["copy", GREETING], self.now);
     }
 
@@ -378,6 +377,34 @@ mod tests {
             line: "Paired iPhone.".into(),
         });
         assert_eq!(state.stage, Stage::Plug);
+    }
+
+    #[test]
+    fn a_late_trust_line_does_not_undo_a_finished_pairing() {
+        let mut state = State::new(Backend::Idle);
+        state.begin_setup();
+        for line in ["Paired iPhone.", "Tap Trust on the iPhone if prompted."] {
+            state.apply(Event::SetupLine {
+                run: state.run,
+                line: line.into(),
+            });
+        }
+        assert_eq!(state.stage, Stage::Start);
+    }
+
+    #[test]
+    fn turning_sync_off_in_the_demo_keeps_it_off() {
+        let mut state = State::new(Backend::Demo(Demo::new()));
+        state.device = Device::Android;
+        state.begin_setup();
+        wait_for(&mut state, Screen::Done);
+        state.next();
+        state.set_sync(false);
+        let stopped = state.now;
+        while state.now < stopped + 10.0 {
+            state.tick(state.now + 0.1);
+        }
+        assert!(state.snapshot.daemon.is_none());
     }
 
     #[test]

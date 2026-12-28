@@ -334,7 +334,8 @@ func runStatus(_ context.Context, c *cli.Command) error {
 		checkDisplayMigration()
 	}
 	port := c.Int("port")
-	resp, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/v1/status", port))
+	client := http.Client{Timeout: 5 * time.Second}
+	resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/v1/status", port))
 	if err != nil {
 		return fmt.Errorf("daemon not reachable on 127.0.0.1:%d (%w) — run `uclip start` for background sync or `uclip up` in the foreground", port, err)
 	}

@@ -173,12 +173,7 @@ impl Demo {
     }
 
     pub fn expect_copy_from(&mut self, device: Device, now: f64) {
-        let origin = match device {
-            Device::IPhone => "iPhone (CoreDevice)",
-            Device::Android => "Android (ADB)",
-            Device::Computer => return,
-        };
-        self.phone_copy = Some((now + 7.0, origin));
+        self.phone_copy = device.origin().map(|origin| (now + 7.0, origin));
     }
 
     fn record_sync(&mut self, origin: &str, due: f64) {
@@ -196,8 +191,17 @@ impl Demo {
     }
 
     pub fn run(&mut self, args: &[&str], now: f64) {
+        if let ["copy", _] = args {
+            self.record_sync(HOST, now + 0.2);
+            self.at(now + 0.2, Event::Copied);
+            return;
+        }
+        self.queue
+            .retain(|(_, event)| !matches!(event, Event::Snapshot(_)));
+        if args[0] == "stop" {
+            self.phone_copy = None;
+        }
         match args {
-            ["copy", _] => return self.record_sync(HOST, now + 0.2),
             ["stop"] => self.world.daemon = None,
             ["start"] => {
                 let iphone = self

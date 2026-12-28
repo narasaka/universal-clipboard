@@ -14,5 +14,6 @@ pub enum Event {
         run: u64,
         result: Result<(), String>,
     },
+    Copied,
     ActionFailed(String),
 }

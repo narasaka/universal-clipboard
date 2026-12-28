@@ -67,11 +67,11 @@ impl Device {
         args
     }
 
-    pub fn sent(self, origin: &str) -> bool {
+    pub fn origin(self) -> Option<&'static str> {
         match self {
-            Device::IPhone => origin.starts_with("iPhone"),
-            Device::Android => origin.starts_with("Android"),
-            Device::Computer => false,
+            Device::IPhone => Some("iPhone (CoreDevice)"),
+            Device::Android => Some("Android (ADB)"),
+            Device::Computer => None,
         }
     }
 }
@@ -177,6 +177,8 @@ mod tests {
         let sources = [
             include_str!("../../internal/iphone/device.go"),
             include_str!("../../internal/android/device.go"),
+            include_str!("../../internal/iphone/bridge.go"),
+            include_str!("../../internal/android/bridge.go"),
             include_str!("../../cmd/uclip/phone.go"),
         ]
         .concat();
@@ -184,6 +186,7 @@ mod tests {
             .iter()
             .map(|(text, _)| *text)
             .chain([DEVELOPER_MODE_ERROR])
+            .chain([Device::IPhone, Device::Android].map(|device| device.origin().unwrap()))
         {
             assert!(
                 sources.contains(marker),

@@ -174,8 +174,13 @@ fn worker(report: Sender<Report>, requests: Receiver<Request>, wake: Waker) {
                 if result.is_ok() && args == ["stop"] && Snapshot::collect(&bin).daemon.is_some() {
                     result = Err(RUNNING_IN_TERMINAL.into());
                 }
-                if let Err(error) = result
-                    && !send(Report::Event(Event::ActionFailed(error)))
+                let outcome = match result {
+                    Err(error) => Some(Event::ActionFailed(error)),
+                    Ok(()) if args[0] == "copy" => Some(Event::Copied),
+                    Ok(()) => None,
+                };
+                if let Some(event) = outcome
+                    && !send(Report::Event(event))
                 {
                     return;
                 }
