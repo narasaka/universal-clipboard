@@ -7,7 +7,7 @@ import Docs from '../../layouts/Docs.astro';
 <Docs title="Android and Linux" description="Sync plain text with Android 10 or newer. UClip runs a temporary clipboard helper while connected. Direct USB sync works without installing adb.">
   <section id="permissions">
     <h2>Grant USB access on Linux</h2>
-    <p><a href={docs}>Install UClip</a> first. On Arch or Omarchy, install <code>android-udev</code>. On Ubuntu or Fedora, the following rule grants your active desktop session access to USB devices that expose an Android debugging interface.</p>
+    <p><a href={docs}>The Linux installer</a> already does this. If you built UClip yourself, install <code>android-udev</code> on Arch or Omarchy. On other distributions, the following rule grants your active desktop session access to USB devices that expose an Android debugging interface.</p>
     <Command command={`echo 'SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ENV{ID_USB_INTERFACES}=="*:ff4201:*", TAG+="uaccess"' | sudo tee /etc/udev/rules.d/70-uclip-android.rules`} />
     <Command command="sudo udevadm control --reload-rules && sudo udevadm trigger --subsystem-match=usb" />
     <p>Unplug and reconnect the phone after applying the rule. On Xiaomi, Redmi and POCO phones running HyperOS or MIUI, setup also grants the Android shell permission to read the clipboard.</p>

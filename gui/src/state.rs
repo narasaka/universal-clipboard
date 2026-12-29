@@ -38,6 +38,7 @@ pub struct State {
     pub greeted: bool,
     pub arrived: bool,
     pub notice: Option<String>,
+    pub updated: bool,
     pub copied_until: f64,
     pub now: f64,
     pub backend: Backend,
@@ -61,6 +62,7 @@ impl State {
             greeted: false,
             arrived: false,
             notice: None,
+            updated: false,
             copied_until: 0.0,
             now: 0.0,
             backend,
@@ -122,6 +124,7 @@ impl State {
             Event::SetupFinished { run, result } if run == self.run => self.finish_setup(result),
             Event::SetupLine { .. } | Event::SetupFinished { .. } => {}
             Event::Copied => self.greeted = true,
+            Event::Updated => self.updated = true,
             Event::ActionFailed(error) => {
                 self.notice = Some(pairing::explain(&error, self.distro).message);
             }
@@ -277,6 +280,14 @@ impl State {
         }
         self.backend
             .run(&[if on { "start" } else { "stop" }, flag], self.now);
+    }
+
+    pub fn restart(&mut self) {
+        self.updated = false;
+        if let Err(error) = self.backend.restart() {
+            self.updated = true;
+            self.notice = Some(error);
+        }
     }
 
     pub fn note_copied(&mut self) {

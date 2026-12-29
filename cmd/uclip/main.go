@@ -47,8 +47,8 @@ func command() *cli.Command {
 		Version: usync.Version,
 		Commands: []*cli.Command{
 			{Name: "setup", Usage: "Start sync now and at login", Flags: setupFlags(), Action: runSetup},
-			{Name: "upgrade", Usage: "Install the latest stable UClip release using Go", Action: runUpgrade,
-				Flags: []cli.Flag{&cli.BoolFlag{Name: "check", Usage: "Check for a newer release without installing it"}},
+			{Name: "upgrade", Usage: "Install the latest stable UClip release", Action: runUpgrade,
+				Flags: []cli.Flag{&cli.BoolFlag{Name: "check", Usage: "Check for a newer release without installing it"}, &cli.BoolFlag{Name: "automatic", Hidden: true}},
 			},
 			{Name: "start", Usage: "Resume background sync without pairing again", Action: runService,
 				Flags: phoneFlags("enable iPhone sync and start the background service", "enable Android sync and start the background service"),

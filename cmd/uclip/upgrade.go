@@ -30,6 +30,10 @@ func runUpgrade(ctx context.Context, c *cli.Command) error {
 	if c.NArg() != 0 {
 		return errors.New("usage: uclip upgrade [--check]")
 	}
+	if c.Bool("automatic") && usync.Release == "" {
+		fmt.Println("Skipping the automatic upgrade because this UClip was built from source.")
+		return nil
+	}
 	bin, err := os.Executable()
 	if err != nil {
 		return err
@@ -38,7 +42,32 @@ func runUpgrade(ctx context.Context, c *cli.Command) error {
 	if err != nil {
 		return err
 	}
+	if usync.Release != "" {
+		return upgradeRelease(ctx, bin, usync.Release, c.Bool("check"))
+	}
 	return upgrade(ctx, bin, usync.Version, c.Bool("check"))
+}
+
+func upgradeNeeded(latest, current string, check bool) bool {
+	if semver.Compare(latest, current) <= 0 {
+		fmt.Printf("UClip %s is up to date.\n", current)
+		return false
+	}
+	if check {
+		fmt.Printf("UClip %s is available (installed %s). Run uclip upgrade to install it.\n", latest, current)
+		return false
+	}
+	fmt.Printf("Upgrading UClip from %s to %s...\n", current, latest)
+	return true
+}
+
+func finishUpgrade(bin, latest string) error {
+	fmt.Printf("Installed UClip %s at %s.\n", latest, bin)
+	warnSharedPairing()
+	if err := restartUpgradedServices(bin); err != nil {
+		return fmt.Errorf("upgrade installed, but restarting UClip failed: %w", err)
+	}
+	return nil
 }
 
 func upgrade(ctx context.Context, bin, current string, check bool) error {
@@ -72,12 +101,7 @@ func upgrade(ctx context.Context, bin, current string, check bool) error {
 	if !semver.IsValid(latest) || semver.Prerelease(latest) != "" {
 		return fmt.Errorf("no stable UClip release found (Go returned %q)", latest)
 	}
-	if semver.Compare(latest, current) <= 0 {
-		fmt.Printf("UClip %s is up to date.\n", current)
-		return nil
-	}
-	if check {
-		fmt.Printf("UClip %s is available (installed %s). Run uclip upgrade to install it.\n", latest, current)
+	if !upgradeNeeded(latest, current, check) {
 		return nil
 	}
 	// Build on the same filesystem so the final rename is atomic.
@@ -86,7 +110,6 @@ func upgrade(ctx context.Context, bin, current string, check bool) error {
 		return fmt.Errorf("prepare upgrade beside %s: %w", bin, err)
 	}
 	defer os.RemoveAll(stage)
-	fmt.Printf("Upgrading UClip from %s to %s...\n", current, latest)
 	install := goCmd("install", "-trimpath", "-ldflags=-s -w", commandPath+"@"+latest)
 	install.Env = append(install.Env, "GOBIN="+stage)
 	if err := install.Run(); err != nil {
@@ -110,12 +133,7 @@ func upgrade(ctx context.Context, bin, current string, check bool) error {
 	if err := replace(candidate, bin); err != nil {
 		return fmt.Errorf("replace %s: %w", bin, err)
 	}
-	fmt.Printf("Installed UClip %s at %s.\n", latest, bin)
-	warnSharedPairing()
-	if err := restartUpgradedServices(bin); err != nil {
-		return fmt.Errorf("upgrade installed, but restarting UClip failed: %w", err)
-	}
-	return nil
+	return finishUpgrade(bin, latest)
 }
 
 const oldCopyPrefix = ".uclip-old-"

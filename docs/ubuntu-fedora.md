@@ -1,6 +1,6 @@
 # Ubuntu and Fedora Guide
 
-This guide covers installing prerequisites, configuring USB and firewall permissions, and running UClip on Ubuntu and Fedora. After installing prerequisites and the `uclip` binary, the pairing and daily commands are the same as in the [README](../README.md).
+This guide covers installing prerequisites, configuring USB and firewall permissions, and running UClip on Ubuntu and Fedora. The [installer](../README.md#linux) already covers prerequisites, USB access and updates, so after using it you only need the firewall and session sections. Follow the Go and phone steps below when you install with `go install`. After that, the pairing and daily commands are the same as in the [README](../README.md).
 
 ## Desktop Environment Compatibility
 
@@ -278,7 +278,7 @@ Run these commands from a terminal inside your graphical desktop session (not ov
 
 UClip starts through `graphical-session.target` on desktops such as GNOME and through XDG autostart on desktops such as Xfce. If either works, you can skip the manual startup script below.
 
-**Upgrading an older Linux service?** Run `uclip upgrade`. Services installed by v0.2.1 through v0.3.1 saved display settings that expire at logout. UClip updates the generated service automatically and keeps your configuration and phone pairings. A stopped service stays stopped. Older updaters leave the migration to the next service start.
+**Upgrading an older Linux service?** Run the [installer](../README.md#linux) or `uclip upgrade`. Services installed by v0.2.1 through v0.3.1 saved display settings that expire at logout. UClip updates the generated service automatically and keeps your configuration and phone pairings. A stopped service stays stopped. Older updaters leave the migration to the next service start.
 
 The v0.3.2 updater may still print a one-time setup instruction. Give the service a few seconds to restart, then run `uclip status`. If it reports a running service without that instruction, you're done. If you paused sync, run `uclip start` when you want to resume. If the instruction persists, check for custom changes in `~/.config/systemd/user/uclip.service` before running `uclip setup` to regenerate it.
 

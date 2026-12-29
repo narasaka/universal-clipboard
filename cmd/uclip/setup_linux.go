@@ -24,6 +24,9 @@ func setupFlags() []cli.Flag {
 
 func addPlatformCommands(cmd *cli.Command) {
 	addPhoneCommands(cmd)
+	cmd.Commands = append(cmd.Commands, &cli.Command{
+		Name: "auto-upgrade", Usage: "Turn daily automatic upgrades on or off", ArgsUsage: "[on|off]", Action: runAutoUpgrade,
+	})
 }
 
 const sessionStartupURL = "https://github.com/narasaka/universal-clipboard/blob/main/docs/ubuntu-fedora.md#session-startup"
@@ -322,7 +325,33 @@ func restartUpgradedServices(bin string) error {
 		// Otherwise PartOf=uclip.service also restarts the unrelated helper.
 		args = append(args, "--job-mode=ignore-dependencies")
 	}
-	return runCommand("systemctl", args...)
+	units := args[2:]
+	failed := failedUnits(units)
+	if err := runCommand("systemctl", args...); err != nil || len(failed) == 0 {
+		return err
+	}
+	if err := runCommand("systemctl", append([]string{"--user", "reset-failed"}, failed...)...); err != nil {
+		return err
+	}
+	restart := append([]string{"--user", "restart"}, failed...)
+	if last := units[len(units)-1]; strings.HasPrefix(last, "--job-mode") {
+		restart = append(restart, last)
+	}
+	return runCommand("systemctl", restart...)
+}
+
+func failedUnits(units []string) []string {
+	var failed []string
+	for _, unit := range units {
+		if !strings.HasSuffix(unit, ".service") {
+			continue
+		}
+		state, err := exec.Command("systemctl", "--user", "show", "--property=ActiveState", "--value", unit).Output()
+		if err == nil && strings.TrimSpace(string(state)) == "failed" {
+			failed = append(failed, unit)
+		}
+	}
+	return failed
 }
 
 // removeIPhoneUnit retires the separate iPhone service that earlier setups

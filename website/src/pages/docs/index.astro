@@ -12,14 +12,14 @@ import Docs from '../../layouts/Docs.astro';
 
   <section id="requirements">
     <h2>Desktop requirements</h2>
-    <p>Run the commands above in order from a desktop terminal. On Linux, use a Wayland or X11 session with systemd user services. Choose Arch for Omarchy. On macOS, install <a href="https://go.dev/dl/">Go 1.26 or newer</a> and the Xcode Command Line Tools.</p>
-    <p>For iPhone, install <code>usbmuxd</code> using the iPhone tab above. For Android on Arch or Omarchy, run <code>sudo pacman -S --needed android-udev</code>. On Ubuntu or Fedora, <a href={docs + 'android/#permissions'}>grant USB access</a>.</p>
-    <p>Check <code>go version</code>. On Ubuntu 24.04, the packaged Go 1.22 can download the required toolchain automatically. If <code>go env GOTOOLCHAIN</code> prints <code>local</code>, run <code>go env -w GOTOOLCHAIN=auto</code> first.</p>
+    <p>On Linux, use a Wayland or X11 session with systemd user services and glibc 2.35 or newer, such as Ubuntu 22.04, Debian 12, Fedora, Arch or Omarchy. The installer puts <code>uclip</code> and <code>uclip-gui</code> in <code>~/.local/bin</code>. It sets up <code>usbmuxd</code> for iPhone and USB access for Android.</p>
+    <p>UClip checks for a signed release every day and installs it. Run <code>uclip auto-upgrade off</code> to <a href={docs + 'cli/#upgrade'}>upgrade yourself instead</a>.</p>
+    <p>On macOS, install <a href="https://go.dev/dl/">Go 1.26 or newer</a> and the Xcode Command Line Tools, then run the commands above in order.</p>
   </section>
 
   <section id="verify">
     <h2>Check the installation</h2>
-    <p>For Bash or Zsh, add the PATH command above to <code>~/.bashrc</code> or <code>~/.zshrc</code> for future sessions. Fish saves the change automatically. If you set <code>GOBIN</code>, use that directory instead of <code>~/go/bin</code>.</p>
+    <p>On Linux, add <code>~/.local/bin</code> to your PATH if the installer asks you to. On macOS, add the PATH command above to <code>~/.zshrc</code> or <code>~/.bashrc</code> for future sessions. Fish saves the change automatically. If you set <code>GOBIN</code>, use that directory instead of <code>~/go/bin</code>.</p>
     <Command command="uclip version" />
     <p>Once you see a version number, choose a setup guide below. If the shell can’t find UClip, <a href={docs + 'troubleshooting/#path'}>check your PATH</a>.</p>
   </section>

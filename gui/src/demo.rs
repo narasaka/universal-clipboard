@@ -65,6 +65,12 @@ impl Demo {
         demo
     }
 
+    pub fn updated() -> Demo {
+        let mut demo = Demo::already_paired();
+        demo.at(0.0, Event::Updated);
+        demo
+    }
+
     fn daemon(&mut self) -> &mut Daemon {
         self.world.daemon.get_or_insert_with(|| Daemon {
             device: HOST.into(),

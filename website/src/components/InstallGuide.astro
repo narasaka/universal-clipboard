@@ -3,7 +3,7 @@ import Bot from '@lucide/astro/icons/bot';
 import Laptop from '@lucide/astro/icons/laptop';
 import Smartphone from '@lucide/astro/icons/smartphone';
 import SquareTerminal from '@lucide/astro/icons/square-terminal';
-import { docs, install } from '../content';
+import { docs, install, linuxInstall } from '../content';
 import Command from './Command.astro';
 
 const platforms = [
@@ -13,19 +13,9 @@ const platforms = [
   { name: 'Android', Icon: Bot },
 ];
 
-const go = {
-  Arch: 'sudo pacman -S --needed go',
-  Ubuntu: 'sudo apt update && sudo apt install golang-go',
-  Fedora: 'sudo dnf install golang',
-};
 const path = {
   'Bash / Zsh': 'export PATH="$HOME/go/bin:$PATH"',
   Fish: 'fish_add_path "$HOME/go/bin"',
-};
-const usbmuxd = {
-  Arch: 'sudo pacman -S --needed usbmuxd',
-  Ubuntu: 'sudo apt update && sudo apt install usbmuxd',
-  Fedora: 'sudo dnf install usbmuxd',
 };
 ---
 
@@ -45,7 +35,12 @@ const usbmuxd = {
 
   <ol class="steps mt-6">
     <li data-for="Linux">
-      <Command heading="Install Go" choices={go} group="Linux distribution" />
+      <Command heading="Install UClip" command={linuxInstall} />
+      <p>Asks for your password once to set up USB access for phones. UClip then keeps itself up to date.</p>
+    </li>
+    <li data-for="Linux">
+      <strong>Open UClip from your app launcher</strong>
+      <p>The app walks you through pairing. Prefer a terminal? <a class="text-link inline-block" href="#setup">Use the setup commands ↓</a></p>
     </li>
     <li data-for="macOS">
       <a class="text-link font-medium" href="https://go.dev/dl/">Download Go 1.26+ for macOS ↗</a>
@@ -53,25 +48,22 @@ const usbmuxd = {
     <li data-for="macOS">
       <Command heading="Install Xcode Command Line Tools" command="xcode-select --install" />
     </li>
-    <li data-for="desktop">
+    <li data-for="macOS">
       <Command heading="Install UClip" command={install} />
     </li>
-    <li data-for="desktop">
+    <li data-for="macOS">
       <Command heading="Add UClip to PATH" choices={path} group="Shell" />
     </li>
     <li data-for="iPhone">
       <strong>Prepare your iPhone</strong>
       <p>Use iOS 17.4 or newer. Install UClip on a trusted Linux computer. Connect your unlocked iPhone with a USB data cable.</p>
     </li>
-    <li data-for="iPhone">
-      <Command heading="Install usbmuxd" choices={usbmuxd} group="Linux distribution" />
-    </li>
     <li data-for="Android">
       <strong>Enable USB debugging</strong>
       <p>On Android 10 or newer, turn on USB debugging in Developer options. Use a trusted Linux computer with UClip installed.</p>
     </li>
     <li data-for="Android">
-      <a href={docs + 'android/#permissions'} class="text-link font-medium">Grant USB access on Linux →</a>
+      <strong>Connect the phone</strong>
       <p>Connect the unlocked phone with a USB data cable. For Wi-Fi, connect both devices to the same trusted network first.</p>
     </li>
     {['iPhone', 'Android'].map(name => (
@@ -86,7 +78,8 @@ const usbmuxd = {
   </ol>
 
   <div data-for="desktop" class="mt-4 flex flex-wrap justify-between gap-2 pl-8 font-mono text-xs text-muted sm:pl-10">
-    <a class="hover:text-ink" href={docs + '#requirements'}>Requires Go 1.26+</a>
+    <a data-for="Linux" class="hover:text-ink" href={docs + '#requirements'}>x86_64 and arm64</a>
+    <a data-for="macOS" class="hover:text-ink" href={docs + '#requirements'}>Requires Go 1.26+</a>
     <a class="hover:text-ink" href="#setup">Setup guide ↓</a>
   </div>
 </div>
