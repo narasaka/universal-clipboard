@@ -314,4 +314,4 @@ Run `chmod +x ~/.local/bin/uclip-session`. Add the script to your window manager
 
 If setup failed, run `~/.local/bin/uclip-session` from a desktop terminal now, then rerun `uclip setup` and check `uclip status`.
 
-To turn off automatic startup, run `systemctl --user disable --now uclip.service`. You can then remove `~/.config/autostart/uclip-session.desktop` and any startup commands you added yourself.
+To turn off automatic startup, turn off **Start sync when you log in** in the app's settings, or run `uclip autostart off`. Sync that is already running keeps running. Startup commands you added yourself also respect this if they check `is-enabled` like the script above.

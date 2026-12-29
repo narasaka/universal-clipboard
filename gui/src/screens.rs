@@ -4,7 +4,7 @@ use crate::cli::INSTALL_COMMAND;
 use crate::pairing::{Device, Failure, Link, Stage};
 use crate::scene;
 use crate::snapshot::Phone;
-use crate::state::{GREETING, Screen, State};
+use crate::state::{GREETING, Screen, State, Update};
 use crate::theme::{BODY, Palette, SMALL, STRONG, TITLE};
 use crate::ui::{self, Glyph, body, headline, note, rise, small};
 
@@ -36,8 +36,8 @@ pub fn home_column(width: f32) -> (f32, f32) {
 }
 
 pub fn screen(s: &State, p: &Palette, width: f32, height: f32) -> El {
-    if s.screen == Screen::Home {
-        home(s, p, width, height)
+    if matches!(s.screen, Screen::Home | Screen::Settings) {
+        app(s, p, width, height)
     } else {
         onboarding(s, p, width, height)
     }
@@ -74,6 +74,12 @@ fn onboarding(s: &State, p: &Palette, width: f32, height: f32) -> El {
             .absolute(12.0, (HEADER - 42.0) / 2.0)
             .on_press(State::back)
     });
+    let settings = (s.screen == Screen::Welcome).then(|| {
+        let (left, column) = home_column(width);
+        ui::gear(p, false)
+            .absolute(left + column - 34.0, (HEADER - 34.0) / 2.0)
+            .on_press(State::toggle_settings)
+    });
     el().size(width, height)
         .child(
             col()
@@ -91,6 +97,7 @@ fn onboarding(s: &State, p: &Palette, width: f32, height: f32) -> El {
                 .size(width, FOOTER),
         )
         .children(back)
+        .children(settings)
 }
 
 fn footer(s: &State, p: &Palette) -> El {
@@ -160,7 +167,7 @@ fn primary_action(s: &State) -> Option<(&'static str, &'static str)> {
 
 fn content(s: &State, p: &Palette) -> Vec<El> {
     match s.screen {
-        Screen::Launch | Screen::Logo | Screen::Home => vec![],
+        Screen::Launch | Screen::Logo | Screen::Home | Screen::Settings => vec![],
         Screen::MissingCli => missing_cli(s, p),
         Screen::Welcome => welcome(p),
         Screen::Devices => devices(s, p),
@@ -470,7 +477,7 @@ fn done(s: &State, p: &Palette) -> Vec<El> {
             .gap(10.0)
             .child(receive)
             .child(send_task(s, p, name))
-            .children(notice(s, p)),
+            .children(notice(p, s.notice.as_ref())),
     ]
 }
 
@@ -566,6 +573,19 @@ fn peer_rows(s: &State, p: &Palette) -> impl Iterator<Item = El> {
     })
 }
 
+fn status_line(p: &Palette, online: bool, status: &str) -> El {
+    row()
+        .gap(7.0)
+        .items_center()
+        .child(
+            el().key("light")
+                .size(7.0, 7.0)
+                .radius(3.5)
+                .fill(if online { p.signal } else { p.faint }),
+        )
+        .child(text(status).font(SMALL).color(p.muted).truncate())
+}
+
 fn device_row(
     p: &Palette,
     key: &str,
@@ -589,18 +609,7 @@ fn device_row(
                 .min_w(0.0)
                 .gap(1.0)
                 .child(text(title).font(STRONG).color(p.ink).truncate())
-                .child(
-                    row()
-                        .gap(7.0)
-                        .items_center()
-                        .child(
-                            el().key("light")
-                                .size(7.0, 7.0)
-                                .radius(3.5)
-                                .fill(if online { p.signal } else { p.faint }),
-                        )
-                        .child(text(detail).font(SMALL).color(p.muted).truncate()),
-                ),
+                .child(status_line(p, online, detail)),
         )
         .children(control)
 }
@@ -609,7 +618,7 @@ fn phone_row(s: &State, p: &Palette, device: Device, phone: &Phone) -> El {
     let running = s.snapshot.daemon.is_some();
     let connected = s.connected(device);
     let detail = match (running, phone.enabled, connected, phone.wifi) {
-        (false, ..) => "Sync is off",
+        (false, ..) => "Sync is paused",
         (_, false, ..) => "Paused",
         (_, _, Some(true), true) => "Connected",
         (_, _, Some(true), false) => "Connected by USB",
@@ -631,29 +640,52 @@ fn phone_row(s: &State, p: &Palette, device: Device, phone: &Phone) -> El {
     device_row(p, key, icon, title, detail, online, control)
 }
 
-fn home(s: &State, p: &Palette, width: f32, height: f32) -> El {
+fn app(s: &State, p: &Palette, width: f32, height: f32) -> El {
     let (left, column) = home_column(width);
     let running = s.snapshot.daemon.is_some();
-    let status = if running { "Sync on" } else { "Sync off" };
+    let settings_open = s.screen == Screen::Settings;
+    let set_up = s.snapshot.is_set_up();
+    let status = if running { "Syncing" } else { "Paused" };
+    let name = col()
+        .ml(42.0)
+        .grow(1.0)
+        .min_w(0.0)
+        .child(text("UClip").font(STRONG).color(p.ink))
+        .children(set_up.then(|| {
+            status_line(p, running, status)
+                .key("status")
+                .live_region(LiveRegion::Polite)
+        }));
+    let sync = set_up.then(|| {
+        let button = if running {
+            ui::secondary(p, "sync", "Pause").label("Pause sync")
+        } else {
+            ui::filled(p, "sync", "Resume sync")
+        };
+        button
+            .h(34.0)
+            .px(14.0)
+            .on_press(move |s: &mut State| s.set_sync(!running))
+    });
     let header = row()
         .absolute(left, 0.0)
         .size(column, HEADER)
         .items_center()
         .gap(12.0)
-        .child(text("UClip").font(STRONG).color(p.ink).ml(42.0).grow(1.0))
-        .child(
-            text(status)
-                .font(SMALL)
-                .color(p.muted)
-                .live_region(LiveRegion::Polite),
-        )
-        .child(
-            ui::toggle(p, "sync", "Clipboard sync", running)
-                .on_press(move |s: &mut State| s.set_sync(!running)),
-        );
-    let page = col().key("home").w(column).gap(14.0).py(28.0).children(
-        home_blocks(s, p)
+        .child(name)
+        .children(sync)
+        .child(ui::gear(p, settings_open).on_press(State::toggle_settings));
+    let (key, blocks, problem) = if settings_open {
+        let problem = s.notice.as_ref().or(s.update_problem.as_ref());
+        ("settings-page", settings_blocks(s, p), problem)
+    } else {
+        ("home-page", home_blocks(s, p), s.notice.as_ref())
+    };
+    let page = col().w(column).gap(14.0).py(28.0).children(
+        blocks
             .into_iter()
+            .chain(s.can_restart().then(|| restart(p)))
+            .chain(notice(p, problem))
             .enumerate()
             .map(|(index, block)| rise(block, index)),
     );
@@ -662,7 +694,7 @@ fn home(s: &State, p: &Palette, width: f32, height: f32) -> El {
         .child(el().absolute(0.0, HEADER).size(width, 1.0).fill(p.rule))
         .child(
             col()
-                .key("home-page")
+                .key(key)
                 .absolute(0.0, HEADER + 1.0)
                 .size(width, (height - HEADER - 1.0).max(0.0))
                 .items_center()
@@ -671,8 +703,8 @@ fn home(s: &State, p: &Palette, width: f32, height: f32) -> El {
         )
 }
 
-fn notice(s: &State, p: &Palette) -> Option<El> {
-    s.notice.as_ref().map(|notice| {
+fn notice(p: &Palette, message: Option<&String>) -> Option<El> {
+    message.map(|notice| {
         small(p, notice)
             .key("notice")
             .color(p.danger)
@@ -693,7 +725,7 @@ fn restart(p: &Palette) -> El {
         .fill(p.panel)
         .border(1.0, p.rule)
         .child(
-            text("UClip updated itself. Restart the app to use the new version.")
+            text("UClip is updated. Restart the app to use the new version.")
                 .font(SMALL)
                 .color(p.ink)
                 .wrap()
@@ -715,12 +747,7 @@ fn home_blocks(s: &State, p: &Palette) -> Vec<El> {
         .items_center()
         .justify_between()
         .child(text("Devices").font(TITLE).color(p.ink))
-        .child(
-            ui::secondary(p, "add", "Add device")
-                .h(34.0)
-                .px(14.0)
-                .on_press(State::add_device),
-        );
+        .child(ui::plus(p, "add", "Add device").on_press(State::add_device));
     let phones = [
         (Device::IPhone, &s.snapshot.iphone),
         (Device::Android, &s.snapshot.android),
@@ -733,13 +760,18 @@ fn home_blocks(s: &State, p: &Palette) -> Vec<El> {
     let devices = if rows.is_empty() {
         small(
             p,
-            "No other devices yet. Add a phone, or set up UClip on another computer.",
+            "No other devices yet. Select + to add a phone, or set up UClip on another computer.",
         )
     } else {
-        device_list(p, rows)
+        let strength = if s.snapshot.daemon.is_some() {
+            1.0
+        } else {
+            0.55
+        };
+        device_list(p, rows.into_iter().map(|row| row.opacity(strength)))
     };
     let summary = match &s.snapshot.daemon {
-        None => "Nothing leaves this computer while sync is off.".to_owned(),
+        None => "Nothing leaves this computer while sync is paused.".to_owned(),
         Some(daemon) => match (daemon.stats.sent_count, daemon.stats.received_count) {
             (0, 0) => "Copy something and it shows up on your other devices.".to_owned(),
             (sent, received) => {
@@ -747,8 +779,105 @@ fn home_blocks(s: &State, p: &Palette) -> Vec<El> {
             }
         },
     };
-    let mut blocks = vec![title, devices, small(p, &summary)];
-    blocks.extend(s.updated.then(|| restart(p)));
-    blocks.extend(notice(s, p));
-    blocks
+    vec![title, devices, small(p, &summary)]
+}
+
+fn settings_blocks(s: &State, p: &Palette) -> Vec<El> {
+    let title = row()
+        .w_full()
+        .items_center()
+        .justify_between()
+        .child(text("Settings").font(TITLE).color(p.ink))
+        .child(
+            ui::secondary(p, "close-settings", "Done")
+                .h(34.0)
+                .px(14.0)
+                .on_press(State::back),
+        );
+    let at_login = s.snapshot.starts_at_login;
+    let automatic = s.snapshot.updates_itself;
+    let start = s.snapshot.installed.then(|| {
+        setting_row(
+            p,
+            "start",
+            "Start sync when you log in",
+            small(
+                p,
+                "Sync runs in the background, even when this window is closed.",
+            ),
+            Some(
+                ui::toggle(p, "toggle", "Start sync when you log in", at_login)
+                    .on_press(move |s: &mut State| s.set_start_at_login(!at_login)),
+            ),
+        )
+    });
+    let updates = s.packaged().then(|| {
+        setting_row(
+            p,
+            "updates",
+            "Install updates automatically",
+            small(p, "Check for a new version every day and install it."),
+            Some(
+                ui::toggle(p, "toggle", "Install updates automatically", automatic)
+                    .on_press(move |s: &mut State| s.set_automatic_updates(!automatic)),
+            ),
+        )
+    });
+    let rows = start.into_iter().chain(updates).chain([version_row(s, p)]);
+    vec![title, device_list(p, rows)]
+}
+
+fn setting_row(p: &Palette, key: &str, title: &str, detail: El, control: Option<El>) -> El {
+    row()
+        .key(key)
+        .w_full()
+        .min_h(68.0)
+        .items_center()
+        .gap(16.0)
+        .px(16.0)
+        .py(13.0)
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(1.0)
+                .child(text(title).font(STRONG).color(p.ink).wrap())
+                .child(detail),
+        )
+        .children(control)
+}
+
+fn version_row(s: &State, p: &Palette) -> El {
+    let title = format!("UClip {}", s.version());
+    let action = |key: &str, label: &str| ui::secondary(p, key, label).h(34.0).px(14.0);
+    let (detail, control) = if s.can_restart() {
+        ("A newer version is installed.".to_owned(), None)
+    } else if !s.packaged() {
+        ("Built from source.".to_owned(), None)
+    } else {
+        match &s.update {
+            Update::Unchecked => (
+                "Installed on this computer.".to_owned(),
+                Some(action("check", "Check for updates").on_press(State::check_for_update)),
+            ),
+            Update::Checking => (
+                "Checking for updates...".to_owned(),
+                Some(ui::spinner(p, "busy", 18.0)),
+            ),
+            Update::Current => (
+                "You have the latest version.".to_owned(),
+                Some(action("check", "Check again").on_press(State::check_for_update)),
+            ),
+            Update::Available(version) => (
+                format!("{version} is available."),
+                Some(action("install", "Install").on_press(State::install_update)),
+            ),
+            Update::Installing(version) => (
+                format!("Installing {version}..."),
+                Some(ui::spinner(p, "busy", 18.0)),
+            ),
+        }
+    };
+    let detail = small(p, &detail).live_region(LiveRegion::Polite);
+    setting_row(p, "version", &title, detail, control)
 }

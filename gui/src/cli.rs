@@ -13,7 +13,14 @@ use rune::Waker;
 
 use crate::event::Event;
 
+const BUILT_FROM_SOURCE: &str = "built from source";
 pub const INSTALL_COMMAND: &str = "curl -fsSL https://www.aurumsquared.com/uclip/install.sh | sh";
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Build {
+    pub version: String,
+    pub packaged: bool,
+}
 
 pub fn config_home() -> PathBuf {
     env::var_os("XDG_CONFIG_HOME")
@@ -30,7 +37,7 @@ fn home() -> PathBuf {
     env::var_os("HOME").map(PathBuf::from).unwrap_or_default()
 }
 
-pub fn locate() -> Option<PathBuf> {
+pub fn locate() -> Option<(PathBuf, Build)> {
     let unit = fs::read_to_string(service_unit()).unwrap_or_default();
     let beside_gui = env::current_exe()
         .ok()
@@ -38,7 +45,7 @@ pub fn locate() -> Option<PathBuf> {
     let on_path = env::var_os("PATH").unwrap_or_default();
     candidates(&unit, beside_gui, &on_path, &home())
         .into_iter()
-        .find(|bin| responds(bin))
+        .find_map(|bin| build(&bin).map(|build| (bin, build)))
 }
 
 fn candidates(
@@ -65,18 +72,28 @@ fn service_binary(unit: &str) -> Option<PathBuf> {
     Some(PathBuf::from(path.replace("%%", "%")))
 }
 
-fn responds(bin: &Path) -> bool {
-    bin.is_file()
-        && Command::new(bin)
-            .arg("version")
-            .stdin(Stdio::null())
-            .output()
-            .is_ok_and(|out| out.status.success() && out.stdout.starts_with(b"uclip "))
+fn build(bin: &Path) -> Option<Build> {
+    if !bin.is_file() {
+        return None;
+    }
+    let out = run(bin, &["version"]).ok()?;
+    let (version, platform) = out.strip_prefix("uclip ")?.split_once(' ')?;
+    Some(Build {
+        version: version.to_owned(),
+        packaged: !platform.contains(BUILT_FROM_SOURCE),
+    })
 }
 
 pub fn run(bin: &Path, args: &[&str]) -> Result<String, String> {
-    let out = Command::new(bin)
-        .args(args)
+    output(Command::new(bin).args(args), args)
+}
+
+pub fn run_past_exit(bin: &Path, args: &[&str]) -> Result<String, String> {
+    output(Command::new(bin).args(args).process_group(0), args)
+}
+
+fn output(command: &mut Command, args: &[&str]) -> Result<String, String> {
+    let out = command
         .stdin(Stdio::null())
         .output()
         .map_err(|err| err.to_string())?;
@@ -201,9 +218,14 @@ mod tests {
     }
 
     #[test]
+    fn source_builds_are_still_marked_by_the_cli() {
+        assert!(include_str!("../../cmd/uclip/main.go").contains(BUILT_FROM_SOURCE));
+    }
+
+    #[test]
     fn a_version_manager_shim_that_only_fails_is_not_usable() {
-        assert!(!responds(Path::new("/bin/false")));
-        assert!(!responds(Path::new("/bin/true")));
+        assert_eq!(build(Path::new("/bin/false")), None);
+        assert_eq!(build(Path::new("/bin/true")), None);
     }
 
     #[test]

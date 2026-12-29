@@ -76,7 +76,8 @@ func TestSetupUsesCurrentGraphicalSession(t *testing.T) {
 	}
 	calls, err := os.ReadFile(filepath.Join(home, "calls"))
 	ctl := filepath.Join(home, "bin", "systemctl") + " --user "
-	want := ctl + "daemon-reload\n" +
+	want := ctl + "show --property=UnitFileState --value uclip.service\n" +
+		ctl + "daemon-reload\n" +
 		ctl + "reenable --quiet uclip.service\n" +
 		ctl + "restart uclip.service\n" +
 		ctl + "is-active --quiet graphical-session.target\n"

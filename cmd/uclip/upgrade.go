@@ -8,9 +8,11 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 
 	"github.com/urfave/cli/v3"
 	"golang.org/x/mod/semver"
@@ -34,6 +36,7 @@ func runUpgrade(ctx context.Context, c *cli.Command) error {
 		fmt.Println("Skipping the automatic upgrade because this UClip was built from source.")
 		return nil
 	}
+	signal.Ignore(syscall.SIGPIPE)
 	bin, err := os.Executable()
 	if err != nil {
 		return err

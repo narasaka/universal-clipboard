@@ -1,8 +1,10 @@
+use crate::cli::Build;
 use crate::event::Event;
 use crate::pairing::{Device, Link};
 use crate::snapshot::{Daemon, Peer, Phone, Phones, Snapshot};
 
 const HOST: &str = "this computer";
+const NEXT_VERSION: &str = "v1.1.0";
 
 pub struct Demo {
     queue: Vec<(f64, Event)>,
@@ -11,6 +13,7 @@ pub struct Demo {
     syncs: u32,
     phone_copy: Option<(f64, &'static str)>,
     pairing: Option<Pairing>,
+    updated: bool,
 }
 
 struct Pairing {
@@ -22,28 +25,39 @@ struct Pairing {
 
 impl Demo {
     pub fn new() -> Demo {
+        let world = Snapshot {
+            updates_itself: true,
+            ..Snapshot::default()
+        };
         Demo {
             queue: vec![
-                (0.0, Event::Snapshot(Snapshot::default())),
-                (0.0, Event::CliChecked { found: true }),
+                (0.0, Event::Snapshot(world.clone())),
+                (
+                    0.0,
+                    Event::CliChecked(Some(Build {
+                        version: "v1.0.0".into(),
+                        packaged: true,
+                    })),
+                ),
             ],
-            world: Snapshot::default(),
+            world,
             developer_mode: false,
             syncs: 0,
             phone_copy: None,
             pairing: None,
+            updated: false,
         }
     }
 
     pub fn without_cli() -> Demo {
         let mut demo = Demo::new();
-        demo.queue = vec![(0.0, Event::CliChecked { found: false })];
+        demo.queue = vec![(0.0, Event::CliChecked(None))];
         demo
     }
 
     pub fn already_paired() -> Demo {
         let mut demo = Demo::new();
-        demo.world.installed = true;
+        demo.install_service();
         demo.world.iphone = Some(Phone {
             wifi: true,
             enabled: true,
@@ -69,6 +83,24 @@ impl Demo {
         let mut demo = Demo::already_paired();
         demo.at(0.0, Event::Updated);
         demo
+    }
+
+    fn install_service(&mut self) {
+        if !self.world.installed {
+            self.world.installed = true;
+            self.world.starts_at_login = true;
+        }
+    }
+
+    pub fn check_for_update(&mut self, now: f64) {
+        let newer = (!self.updated).then(|| NEXT_VERSION.into());
+        self.at(now + 1.2, Event::UpdateChecked(Ok(newer)));
+    }
+
+    pub fn install_update(&mut self, now: f64) {
+        self.updated = true;
+        self.at(now + 3.0, Event::Updated);
+        self.at(now + 3.0, Event::UpdateFinished(Ok(())));
     }
 
     fn daemon(&mut self) -> &mut Daemon {
@@ -132,7 +164,7 @@ impl Demo {
             device,
             link,
         } = pairing;
-        self.world.installed = true;
+        self.install_service();
         self.daemon();
         let phone = Phone {
             wifi: link == Link::Wifi,
@@ -222,6 +254,8 @@ impl Demo {
                     .is_some_and(|phone| phone.enabled);
                 self.daemon().phones = Some(Phones { iphone, android });
             }
+            ["autostart", choice] => self.world.starts_at_login = *choice == "on",
+            ["auto-upgrade", choice] => self.world.updates_itself = *choice == "on",
             [action, flag] => {
                 let on = *action == "start";
                 let (device, phone) = if *flag == "--iphone" {

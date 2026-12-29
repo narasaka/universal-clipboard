@@ -24,10 +24,6 @@ use state::{Screen, State};
 use theme::{Palette, TRAVEL};
 
 const APP_ID: &str = "uclip-gui";
-const VERSION: &str = match option_env!("UCLIP_VERSION") {
-    Some(version) => version,
-    None => "(built from source)",
-};
 const DEMO_FLAG: &str = "--demo";
 const LOGO: f32 = 60.0;
 const LOGO_SMALL: f32 = 30.0;
@@ -44,7 +40,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         let small = LOGO_SMALL / LOGO;
         let (scale, x, y) = match s.screen {
             Screen::Logo => (1.0, w / 2.0, h / 2.0),
-            Screen::Home => {
+            Screen::Home | Screen::Settings => {
                 let (left, _) = screens::home_column(w);
                 (small, left + LOGO_SMALL / 2.0, screens::HEADER / 2.0)
             }
@@ -107,12 +103,28 @@ const SCENES: &[Scene] = &[
     ("paired", |s| {
         *s = State::new(Backend::Demo(Demo::already_paired()))
     }),
-    ("sync-off", |s| {
+    ("sync-paused", |s| {
         *s = State::new(Backend::Demo(Demo::already_paired()));
         s.set_sync(false);
     }),
     ("updated", |s| {
         *s = State::new(Backend::Demo(Demo::updated()))
+    }),
+    ("settings", |s| {
+        *s = State::new(Backend::Demo(Demo::already_paired()));
+        s.go(Screen::Settings);
+    }),
+    ("settings-before-setup", |s| {
+        onboarding(s, Device::IPhone, Screen::Settings)
+    }),
+    ("settings-checking", |s| {
+        *s = State::new(Backend::Demo(Demo::already_paired()));
+        s.go(Screen::Settings);
+        s.check_for_update();
+    }),
+    ("settings-updated", |s| {
+        *s = State::new(Backend::Demo(Demo::updated()));
+        s.go(Screen::Settings);
     }),
     ("missing-cli", |s| {
         *s = State::new(Backend::Demo(Demo::without_cli()))
@@ -165,7 +177,10 @@ const SCENES: &[Scene] = &[
 
 fn main() {
     if env::args().nth(1).is_some_and(|arg| arg == "--version") {
-        println!("uclip-gui {VERSION}");
+        println!(
+            "uclip-gui {}",
+            update::VERSION.unwrap_or("(built from source)")
+        );
         return;
     }
     let (demo, args): (Vec<String>, Vec<String>) =
@@ -188,6 +203,6 @@ fn main() {
     })
     .app_id(APP_ID)
     .args(args)
-    .on_close(|s, _| s.cancel_setup())
+    .on_close(|s, _| s.close())
     .run();
 }

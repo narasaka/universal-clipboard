@@ -8,9 +8,11 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/urfave/cli/v3"
 
@@ -25,6 +27,8 @@ func setupFlags() []cli.Flag {
 func addPlatformCommands(cmd *cli.Command) {
 	addPhoneCommands(cmd)
 	cmd.Commands = append(cmd.Commands, &cli.Command{
+		Name: "autostart", Usage: "Choose whether sync starts at login", ArgsUsage: "[on|off]", Action: runAutostart,
+	}, &cli.Command{
 		Name: "auto-upgrade", Usage: "Turn daily automatic upgrades on or off", ArgsUsage: "[on|off]", Action: runAutoUpgrade,
 	})
 }
@@ -226,10 +230,6 @@ func installUnit(name, content string, explicitIPhone bool) error {
 	if err != nil {
 		return err
 	}
-	file := name + ".service"
-	if err := installFile(filepath.Join(dir, "systemd", "user", file), []byte(content)); err != nil {
-		return err
-	}
 	enable := "enable"
 	if name == "uclip" {
 		// Replace the old default.target link. Xfce uses XDG autostart
@@ -240,11 +240,35 @@ func installUnit(name, content string, explicitIPhone bool) error {
 			return err
 		}
 	}
-	if err := runCommand("systemctl", "--user", "daemon-reload"); err != nil {
+	file := name + ".service"
+	path := filepath.Join(dir, "systemd", "user", file)
+	_, err = os.Lstat(path)
+	firstTime := os.IsNotExist(err)
+	keepDisabled := false
+	if name == "uclip" && !firstTime {
+		state, err := unitFileState(file)
+		if err != nil {
+			return err
+		}
+		keepDisabled = state == "disabled"
+	}
+	_, releaseSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer releaseSignals()
+	if err := installFile(path, []byte(content)); err != nil {
 		return err
 	}
-	if err := runCommand("systemctl", "--user", enable, "--quiet", file); err != nil {
+	err = runCommand("systemctl", "--user", "daemon-reload")
+	if err == nil && !keepDisabled {
+		err = runCommand("systemctl", "--user", enable, "--quiet", file)
+	}
+	if err != nil {
+		if firstTime {
+			os.Remove(path)
+		}
 		return err
+	}
+	if keepDisabled {
+		fmt.Println("Sync still won't start at login. Run uclip autostart on to change that.")
 	}
 	// Keep the previous helper until the replacement unit is installed.
 	if name == "uclip" {
