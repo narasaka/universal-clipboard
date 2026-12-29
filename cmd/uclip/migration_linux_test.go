@@ -138,7 +138,7 @@ func TestUpgradeMigratesDisabledUnitWithoutStartingIt(t *testing.T) {
 		t.Fatalf("migration failed: %s", out)
 	}
 	calls := migrationFile(t, filepath.Join(os.Getenv("HOME"), "calls"))
-	if strings.Contains(calls, "enable") || !strings.HasSuffix(calls, "--user daemon-reload\n--user try-restart uclip.service\n") {
+	if strings.Contains(calls, "enable") || !strings.Contains(calls, "--user daemon-reload\n") || !strings.HasSuffix(calls, "--user try-restart uclip.service\n") {
 		t.Fatalf("unexpected service changes: %s", calls)
 	}
 	if migrationFile(t, entry) != "Hidden=true\n" {

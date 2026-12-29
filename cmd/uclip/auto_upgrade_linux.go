@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -76,16 +77,24 @@ func enableAutoUpgrade() error {
 		return err
 	}
 	units := filepath.Join(dir, "systemd", "user")
-	if err := installFile(filepath.Join(units, "uclip-upgrade.service"), []byte(upgradeServiceUnit(bin))); err != nil {
+	service, timer := filepath.Join(units, "uclip-upgrade.service"), filepath.Join(units, upgradeTimer)
+	_, err = os.Stat(timer)
+	firstTime := errors.Is(err, fs.ErrNotExist)
+	if err := installFile(service, []byte(upgradeServiceUnit(bin))); err != nil {
 		return err
 	}
-	if err := installFile(filepath.Join(units, upgradeTimer), []byte(upgradeTimerUnit)); err != nil {
+	if err := installFile(timer, []byte(upgradeTimerUnit)); err != nil {
 		return err
 	}
-	if err := runCommand("systemctl", "--user", "daemon-reload"); err != nil {
-		return err
+	err = runCommand("systemctl", "--user", "daemon-reload")
+	if err == nil {
+		err = runCommand("systemctl", "--user", "enable", "--now", "--quiet", upgradeTimer)
 	}
-	if err := runCommand("systemctl", "--user", "enable", "--now", "--quiet", upgradeTimer); err != nil {
+	if err != nil {
+		if firstTime {
+			os.Remove(timer)
+			os.Remove(service)
+		}
 		return err
 	}
 	fmt.Println(successTitle("UClip upgrades itself every day."))

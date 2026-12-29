@@ -115,13 +115,3 @@ func TestUntrustedReleaseIsRefused(t *testing.T) {
 		})
 	}
 }
-
-func TestInstallerTrustsTheSameKey(t *testing.T) {
-	script, err := os.ReadFile("../../website/public/install.sh")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(script), "\nsigning_key="+SigningKey+"\n") {
-		t.Fatal("install.sh and uclip upgrade trust different signing keys")
-	}
-}

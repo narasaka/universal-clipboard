@@ -12,13 +12,17 @@ fail() {
 
 [ -n "$tag" ] || fail "usage: packaging/publish.sh v1.2.3"
 [ -f "$key" ] || fail "no signing key at $key. Set UCLIP_SIGNING_KEY to its path"
+key=$(realpath "$key")
 cd "$(dirname "$0")/.."
 trusted=$(sed -n 's/^signing_key=//p' website/public/install.sh)
 [ "$(openssl pkey -in "$key" -pubout | sed '1d;$d')" = "$trusted" ] || fail "$key is not the key UClip trusts"
 
 git fetch --quiet origin main "refs/tags/$tag:refs/tags/$tag"
 commit=$(git rev-parse "$tag^{commit}")
-[ -z "$(git diff --name-only "origin/main...$commit" -- . ':!internal/sync/version.go')" ] ||
+base=$(git merge-base origin/main "$commit") || fail "$tag is not based on main"
+version_file=internal/sync/version.go
+git diff --quiet "$base" "$commit" -- . ":!$version_file" &&
+  [ "$(git show "$commit:$version_file")" = "$(git show "$base:$version_file" | sed "s/const release = \"v[0-9.]*\"/const release = \"$tag\"/")" ] ||
   fail "$tag changes more than the version on top of main"
 
 work=$(mktemp -d)
@@ -34,5 +38,5 @@ done
 sha256sum "uclip-$tag-linux-amd64.tar.gz" "uclip-$tag-linux-arm64.tar.gz" >SHA256SUMS
 openssl pkeyutl -sign -rawin -inkey "$key" -in SHA256SUMS -out SHA256SUMS.sig
 
-gh release upload "$tag" --repo "$repo" SHA256SUMS SHA256SUMS.sig
+gh release upload "$tag" --repo "$repo" --clobber SHA256SUMS SHA256SUMS.sig
 gh release edit "$tag" --repo "$repo" --draft=false --latest

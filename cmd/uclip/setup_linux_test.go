@@ -453,7 +453,7 @@ func TestUpgradeRestartsMatchingServices(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := os.ReadFile(filepath.Join(home, "calls"))
-	if err != nil || string(got) != filepath.Join(home, "bin", "systemctl")+" --user try-restart uclip.service uclip-iphone.service\n" {
+	if err != nil || !strings.HasSuffix(string(got), "--user try-restart uclip.service uclip-iphone.service\n") {
 		t.Fatalf("restarts: %q, %v", got, err)
 	}
 }
@@ -470,9 +470,33 @@ func TestUpgradeLeavesOtherPhoneServiceAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := os.ReadFile(filepath.Join(home, "calls"))
-	want := filepath.Join(home, "bin", "systemctl") + " --user try-restart uclip.service --job-mode=ignore-dependencies\n"
-	if err != nil || string(got) != want {
+	if err != nil || !strings.HasSuffix(string(got), "--user try-restart uclip.service --job-mode=ignore-dependencies\n") || strings.Contains(string(got), "uclip-iphone") {
 		t.Fatalf("unexpected action: %q, %v", got, err)
+	}
+}
+
+func TestUpgradeRevivesCrashedServiceOnly(t *testing.T) {
+	home := setupHome(t)
+	unit := filepath.Join(home, "config", "systemd", "user", "uclip.service")
+	if err := installFile(unit, []byte("[Service]\nExecStart=:\"/bin/uclip\" up\n")); err != nil {
+		t.Fatal(err)
+	}
+	ctl := "#!/bin/sh\n[ \"$2\" != show ] || { echo \"$STATE\"; exit; }\necho \"$2 $3\" >> \"$HOME/calls\"\n"
+	if err := os.WriteFile(filepath.Join(home, "bin", "systemctl"), []byte(ctl), 0755); err != nil {
+		t.Fatal(err)
+	}
+	for state, want := range map[string]string{
+		"failed":   "try-restart uclip.service\nreset-failed uclip.service\nrestart uclip.service\n",
+		"inactive": "try-restart uclip.service\n",
+	} {
+		t.Setenv("STATE", state)
+		os.Remove(filepath.Join(home, "calls"))
+		if err := restartUpgradedServices("/bin/uclip"); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := os.ReadFile(filepath.Join(home, "calls")); err != nil || string(got) != want {
+			t.Fatalf("%s service: %q, %v", state, got, err)
+		}
 	}
 }
 

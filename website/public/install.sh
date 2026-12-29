@@ -77,10 +77,10 @@ download() {
   [ -n "$version" ] || fail "the latest UClip release has no Linux $arch build"
   fetch "$releases/download/$version/SHA256SUMS.sig" "$stage/SHA256SUMS.sig" ||
     fail "could not download the signature for UClip $version"
-  verify_signature || fail "the signature for UClip $version is not valid. Nothing was installed"
+  verify_signature || fail "could not verify the signature for UClip $version with $(openssl version). It needs OpenSSL 3 or newer. Nothing was installed"
   say "Downloading UClip $version..."
   fetch "$releases/download/$version/$archive" "$stage/$archive" || fail "could not download $archive"
-  (cd "$stage" && grep -F "  $archive" SHA256SUMS | sha256sum -c --status) ||
+  (cd "$stage" && grep -F "  $archive" SHA256SUMS | sha256sum -c >/dev/null 2>&1) ||
     fail "$archive does not match its signed checksum. Nothing was installed"
   tar -xzf "$stage/$archive" -C "$stage"
   "$stage/uclip" version >/dev/null 2>&1 && "$stage/uclip-gui" --version >/dev/null 2>&1 ||
@@ -100,21 +100,28 @@ start_services() {
   if [ ! -e "$units/uclip-upgrade.timer" ] && ! "$bin/uclip" auto-upgrade on; then
     say "Automatic upgrades are off. Run uclip auto-upgrade on in your desktop session."
   fi
-  for service in uclip uclip-relay; do
-    [ -f "$units/$service.service" ] || continue
-    if grep -qF "ExecStart=:\"$bin/uclip\" " "$units/$service.service"; then
-      systemctl --user try-restart "$service.service" || say "Could not restart $service.service."
-    elif [ "$service" = uclip ]; then
-      move_service
-    fi
+  for service in uclip uclip-iphone uclip-relay; do
+    [ ! -f "$units/$service.service" ] || run_this_copy "$service.service"
   done
 }
 
-move_service() {
-  if systemctl --user is-active --quiet uclip.service && "$bin/uclip" setup </dev/null; then
-    return
+run_this_copy() {
+  unit=$units/$1
+  command="ExecStart=:\"$bin/uclip\" "
+  if ! grep -qF "$command" "$unit"; then
+    sed "s|^ExecStart=:\"[^\"]*/uclip\" |$command|" "$unit" >"$stage/unit"
+    if ! grep -qF "$command" "$stage/unit"; then
+      say "$unit runs another copy of UClip. Point it at $bin/uclip to keep it up to date."
+      return
+    fi
+    cat "$stage/unit" >"$unit"
+    systemctl --user daemon-reload || true
   fi
-  say "Background sync still uses another copy of UClip. Run $bin/uclip setup in your desktop session to switch."
+  if systemctl --user is-failed --quiet "$1"; then
+    systemctl --user reset-failed "$1" && systemctl --user restart "$1"
+  else
+    systemctl --user try-restart "$1"
+  fi || say "Could not restart $1. Log out and back in to finish."
 }
 
 main() {
@@ -150,6 +157,11 @@ main() {
   case ":$PATH:" in
     *":$HOME/.local/bin:"* | *":$bin:"*) ;;
     *) say "To use uclip in a terminal, add ~/.local/bin to your PATH." ;;
+  esac
+  other=$(command -v uclip || true)
+  case $other in
+    "" | "$HOME/.local/bin/uclip" | "$bin/uclip") ;;
+    *) say "Your terminal still finds an older copy at $other. Remove it to use this one." ;;
   esac
 }
 

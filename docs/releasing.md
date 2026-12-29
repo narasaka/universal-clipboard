@@ -27,6 +27,11 @@ Keep a backup somewhere offline. Without the key, existing installs can't upgrad
 openssl pkey -aes256 -in signing-key.pem -out signing-key.encrypted.pem
 ```
 
-To replace the key, change `SigningKey` in `internal/release/release.go` and `signing_key` in `website/public/install.sh`, then publish that release with the old key. Sign later releases with the new key. Anyone who skips that release has to run the installer again.
+To replace the key, publish two releases:
+
+1. Change only `SigningKey` in `internal/release/release.go`, then publish with the old key. Existing installs accept this release and trust the new key from then on.
+2. Change `signing_key` in `website/public/install.sh`, then publish with the new key. New installs fail between merging this change and publishing the release, so do both together.
+
+Leave a few days between the two so most installs pick up the first release. Anyone who misses it has to run the installer again.
 
 `publish.sh` also checks GitHub's build attestation. It refuses archives that the Release workflow did not build from the tagged commit, and tags that change more than the version on top of `main`.
