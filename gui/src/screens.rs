@@ -573,6 +573,19 @@ fn peer_rows(s: &State, p: &Palette) -> impl Iterator<Item = El> {
     })
 }
 
+fn status_line(p: &Palette, online: bool, status: &str) -> El {
+    row()
+        .gap(7.0)
+        .items_center()
+        .child(
+            el().key("light")
+                .size(7.0, 7.0)
+                .radius(3.5)
+                .fill(if online { p.signal } else { p.faint }),
+        )
+        .child(text(status).font(SMALL).color(p.muted).truncate())
+}
+
 fn device_row(
     p: &Palette,
     key: &str,
@@ -596,18 +609,7 @@ fn device_row(
                 .min_w(0.0)
                 .gap(1.0)
                 .child(text(title).font(STRONG).color(p.ink).truncate())
-                .child(
-                    row()
-                        .gap(7.0)
-                        .items_center()
-                        .child(
-                            el().key("light")
-                                .size(7.0, 7.0)
-                                .radius(3.5)
-                                .fill(if online { p.signal } else { p.faint }),
-                        )
-                        .child(text(detail).font(SMALL).color(p.muted).truncate()),
-                ),
+                .child(status_line(p, online, detail)),
         )
         .children(control)
 }
@@ -616,7 +618,7 @@ fn phone_row(s: &State, p: &Palette, device: Device, phone: &Phone) -> El {
     let running = s.snapshot.daemon.is_some();
     let connected = s.connected(device);
     let detail = match (running, phone.enabled, connected, phone.wifi) {
-        (false, ..) => "Sync is off",
+        (false, ..) => "Sync is paused",
         (_, false, ..) => "Paused",
         (_, _, Some(true), true) => "Connected",
         (_, _, Some(true), false) => "Connected by USB",
@@ -642,28 +644,35 @@ fn app(s: &State, p: &Palette, width: f32, height: f32) -> El {
     let (left, column) = home_column(width);
     let running = s.snapshot.daemon.is_some();
     let settings_open = s.screen == Screen::Settings;
-    let status = if running { "Sync on" } else { "Sync off" };
-    let sync = s.snapshot.is_set_up().then(|| {
-        row()
-            .items_center()
-            .gap(12.0)
-            .child(
-                text(status)
-                    .font(SMALL)
-                    .color(p.muted)
-                    .live_region(LiveRegion::Polite),
-            )
-            .child(
-                ui::toggle(p, "sync", "Clipboard sync", running)
-                    .on_press(move |s: &mut State| s.set_sync(!running)),
-            )
+    let set_up = s.snapshot.is_set_up();
+    let status = if running { "Syncing" } else { "Paused" };
+    let name = col()
+        .ml(42.0)
+        .grow(1.0)
+        .min_w(0.0)
+        .child(text("UClip").font(STRONG).color(p.ink))
+        .children(set_up.then(|| {
+            status_line(p, running, status)
+                .key("status")
+                .live_region(LiveRegion::Polite)
+        }));
+    let sync = set_up.then(|| {
+        let button = if running {
+            ui::secondary(p, "sync", "Pause").label("Pause sync")
+        } else {
+            ui::filled(p, "sync", "Resume sync")
+        };
+        button
+            .h(34.0)
+            .px(14.0)
+            .on_press(move |s: &mut State| s.set_sync(!running))
     });
     let header = row()
         .absolute(left, 0.0)
         .size(column, HEADER)
         .items_center()
         .gap(12.0)
-        .child(text("UClip").font(STRONG).color(p.ink).ml(42.0).grow(1.0))
+        .child(name)
         .children(sync)
         .child(ui::gear(p, settings_open).on_press(State::toggle_settings));
     let (key, blocks, problem) = if settings_open {
@@ -738,12 +747,7 @@ fn home_blocks(s: &State, p: &Palette) -> Vec<El> {
         .items_center()
         .justify_between()
         .child(text("Devices").font(TITLE).color(p.ink))
-        .child(
-            ui::secondary(p, "add", "Add device")
-                .h(34.0)
-                .px(14.0)
-                .on_press(State::add_device),
-        );
+        .child(ui::plus(p, "add", "Add device").on_press(State::add_device));
     let phones = [
         (Device::IPhone, &s.snapshot.iphone),
         (Device::Android, &s.snapshot.android),
@@ -756,13 +760,18 @@ fn home_blocks(s: &State, p: &Palette) -> Vec<El> {
     let devices = if rows.is_empty() {
         small(
             p,
-            "No other devices yet. Add a phone, or set up UClip on another computer.",
+            "No other devices yet. Select + to add a phone, or set up UClip on another computer.",
         )
     } else {
-        device_list(p, rows)
+        let strength = if s.snapshot.daemon.is_some() {
+            1.0
+        } else {
+            0.55
+        };
+        device_list(p, rows.into_iter().map(|row| row.opacity(strength)))
     };
     let summary = match &s.snapshot.daemon {
-        None => "Nothing leaves this computer while sync is off.".to_owned(),
+        None => "Nothing leaves this computer while sync is paused.".to_owned(),
         Some(daemon) => match (daemon.stats.sent_count, daemon.stats.received_count) {
             (0, 0) => "Copy something and it shows up on your other devices.".to_owned(),
             (sent, received) => {

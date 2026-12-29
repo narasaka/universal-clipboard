@@ -103,7 +103,7 @@ const SCENES: &[Scene] = &[
     ("paired", |s| {
         *s = State::new(Backend::Demo(Demo::already_paired()))
     }),
-    ("sync-off", |s| {
+    ("sync-paused", |s| {
         *s = State::new(Backend::Demo(Demo::already_paired()));
         s.set_sync(false);
     }),
