@@ -325,14 +325,19 @@ func restartUpgradedServices(bin string) error {
 		// Otherwise PartOf=uclip.service also restarts the unrelated helper.
 		args = append(args, "--job-mode=ignore-dependencies")
 	}
-	failed := failedUnits(args[2:])
+	units := args[2:]
+	failed := failedUnits(units)
 	if err := runCommand("systemctl", args...); err != nil || len(failed) == 0 {
 		return err
 	}
 	if err := runCommand("systemctl", append([]string{"--user", "reset-failed"}, failed...)...); err != nil {
 		return err
 	}
-	return runCommand("systemctl", append([]string{"--user", "restart"}, failed...)...)
+	restart := append([]string{"--user", "restart"}, failed...)
+	if last := units[len(units)-1]; strings.HasPrefix(last, "--job-mode") {
+		restart = append(restart, last)
+	}
+	return runCommand("systemctl", restart...)
 }
 
 func failedUnits(units []string) []string {

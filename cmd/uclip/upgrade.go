@@ -30,6 +30,10 @@ func runUpgrade(ctx context.Context, c *cli.Command) error {
 	if c.NArg() != 0 {
 		return errors.New("usage: uclip upgrade [--check]")
 	}
+	if c.Bool("automatic") && usync.Release == "" {
+		fmt.Println("Skipping the automatic upgrade because this UClip was built from source.")
+		return nil
+	}
 	bin, err := os.Executable()
 	if err != nil {
 		return err

@@ -31,19 +31,19 @@ WantedBy=timers.target
 func upgradeServiceUnit(bin string) string {
 	return `[Unit]
 Description=Upgrade UClip
-StartLimitIntervalSec=1d
+StartLimitIntervalSec=4h
 StartLimitBurst=5
 
 [Service]
 Type=oneshot
-ExecStart=:` + unitArg(bin) + ` upgrade
+ExecStart=:` + unitArg(bin) + ` upgrade --automatic
 Restart=on-failure
 RestartSec=10min
 ` + unitEnv("XDG_CONFIG_HOME")
 }
 
 func runAutoUpgrade(_ context.Context, c *cli.Command) error {
-	if usync.Release == "" {
+	if usync.Release == "" && c.Args().First() == "on" {
 		return errors.New("automatic upgrades need the packaged UClip. Install it with the command at https://www.aurumsquared.com/uclip/docs/")
 	}
 	switch choice := c.Args().First(); {

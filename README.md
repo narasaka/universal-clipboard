@@ -29,13 +29,14 @@ If you installed UClip with Go or `make install`, run the same command to switch
 To remove UClip:
 
 ```bash
-systemctl --user disable --now uclip.service uclip-upgrade.timer
+systemctl --user disable --now uclip-upgrade.timer
 systemctl --user stop uclip-upgrade.service
-rm -f ~/.local/bin/uclip ~/.local/bin/uclip-gui ~/.local/share/applications/uclip-gui.desktop
+systemctl --user disable --now uclip.service
+rm -f ~/.local/bin/uclip ~/.local/bin/uclip-gui ~/.local/share/applications/uclip-gui.desktop ~/.local/share/icons/hicolor/scalable/apps/uclip-gui.svg
 rm -f ~/.config/systemd/user/uclip.service ~/.config/systemd/user/uclip-upgrade.* ~/.config/autostart/uclip-session.desktop
 ```
 
-Your settings and pairings stay in `~/.config/uclip` until you delete that folder.
+If you set up a relay, disable and delete `uclip-relay.service` the same way. Your settings and pairings stay in `~/.config/uclip` until you delete that folder.
 
 See the [Ubuntu and Fedora guide](docs/ubuntu-fedora.md) for GNOME/Wayland notes and firewall configuration.
 

@@ -59,6 +59,8 @@ expect_installed() {
 mkdir -p "$work/unpacked" "$work/www/latest"
 tar -xzf "$package" -C "$work/unpacked"
 mv "$work/unpacked/uclip-gui" "$work/real-app"
+packaged=$(basename "$package" "-linux-$arch.tar.gz")
+"$work/unpacked/uclip" version | grep -qF "uclip ${packaged#uclip-} " || fail "the packaged uclip does not report ${packaged#uclip-}"
 openssl genpkey -algorithm ed25519 -out "$work/key.pem"
 openssl genpkey -algorithm ed25519 -out "$work/other-key.pem"
 signing_key=$(openssl pkey -in "$work/key.pem" -pubout | sed '1d;$d')
