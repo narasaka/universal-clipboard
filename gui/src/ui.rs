@@ -88,20 +88,12 @@ pub fn quiet(p: &Palette, key: &str, label: &str) -> El {
 
 pub fn gear(p: &Palette, on: bool) -> El {
     let ink = if on { p.ink } else { p.muted };
-    symbol(p, "settings", "Settings", GEAR_PATH, ink)
-        .checked(on)
-        .radius(10.0)
-        .fill(if on { p.panel } else { p.paper.alpha(0.0) })
-        .hover_fill(p.panel)
+    let gear = symbol(p, "settings", "Settings", GEAR_PATH, ink).checked(on);
+    if on { gear.fill(p.panel) } else { gear }
 }
 
 pub fn plus(p: &Palette, key: &str, label: &str) -> El {
-    symbol(p, key, label, PLUS_PATH, p.ink)
-        .help(label)
-        .radius(17.0)
-        .fill(p.raised)
-        .border(1.0, p.rule)
-        .hover_fill(p.rule)
+    symbol(p, key, label, PLUS_PATH, p.muted).help(label)
 }
 
 fn symbol(p: &Palette, key: &str, label: &str, path: &str, ink: Color) -> El {
@@ -112,6 +104,9 @@ fn symbol(p: &Palette, key: &str, label: &str, path: &str, ink: Color) -> El {
         .cursor(Cursor::Pointer)
         .size(34.0, 34.0)
         .center()
+        .radius(10.0)
+        .fill(p.paper.alpha(0.0))
+        .hover_fill(p.panel)
         .focus_ring(2.0, 3.0, p.blue)
         .press_scale(0.95)
         .child(
