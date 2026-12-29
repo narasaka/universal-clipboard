@@ -448,3 +448,52 @@ func TestAndroidPushReachesIPhoneStream(t *testing.T) {
 		t.Fatalf("Linux clipboard not updated: %v", item)
 	}
 }
+
+func TestStatusTracksConnectedPhones(t *testing.T) {
+	cfg := config.Default()
+	logger := log.New(io.Discard, "", 0)
+	engine := NewEngine(cfg, newMockBackend("linux"), logger)
+	srv := httptest.NewServer(NewMeshTransport(cfg, engine, nil, nil, logger).routes())
+	defer srv.Close()
+
+	phones := func() map[string]bool {
+		t.Helper()
+		resp, err := http.Get(srv.URL + "/v1/status")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var status struct {
+			Phones map[string]bool `json:"phones"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&status); err != nil {
+			t.Fatal(err)
+		}
+		return status.Phones
+	}
+	if got := phones(); got["iphone"] || got["android"] {
+		t.Fatalf("phones connected before any stream: %v", got)
+	}
+
+	ctx, disconnect := context.WithCancel(t.Context())
+	defer disconnect()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/v1/android/stream", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if got := phones(); got["iphone"] || !got["android"] {
+		t.Fatalf("want only Android connected, got %v", got)
+	}
+
+	disconnect()
+	for deadline := time.Now().Add(4 * time.Second); phones()["android"]; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("Android still reported as connected after its stream closed")
+		}
+	}
+}

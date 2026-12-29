@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=UClip
+Comment=Share one clipboard between this computer and your phone
+Exec="@BINDIR@/uclip-gui"
+Icon=uclip-gui
+Terminal=false
+Categories=Utility;
+Keywords=clipboard;copy;paste;iphone;android;sync;
+StartupWMClass=uclip-gui
