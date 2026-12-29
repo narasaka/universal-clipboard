@@ -75,7 +75,7 @@ func startIPhone(ctx context.Context, cfg *config.Config, logger *log.Logger, wg
 		return
 	}
 	startBridge(ctx, wg, logger, "iphone", func() error {
-		return runIPhoneBridge(ctx, id, settings.WiFi, cfg.Port, cfg.MaxPayloadBytes())
+		return runIPhoneBridge(ctx, id, settings.WiFi, cfg.Port, cfg.MaxPayloadBytes(), cfg.SyncImages)
 	})
 }
 

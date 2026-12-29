@@ -202,7 +202,7 @@ func TestWriteDeadlineTracksProgress(t *testing.T) {
 
 func TestHeartbeatExcludesSlowWrites(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		lines, copies := make(chan string), make(chan string)
+		lines, copies := make(chan string), make(chan phone.Item)
 		done := make(chan error, 1)
 		pings := make(chan struct{}, 2)
 		send := func(line string) error {
@@ -215,7 +215,7 @@ func TestHeartbeatExcludesSlowWrites(t *testing.T) {
 		}
 		go func() { done <- exchange(t.Context(), phone.Client{}, send, lines, copies, 1024) }()
 		<-pings
-		copies <- "large copy"
+		copies <- phone.Item{Kind: "text", Text: "large copy"}
 		// The second tick expires during SET. Give it a chance to run before
 		// delivering the phone's reply, as if select picked that tick first.
 		time.Sleep(26 * time.Second)

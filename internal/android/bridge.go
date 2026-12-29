@@ -321,7 +321,7 @@ func syncText(ctx context.Context, send func(string) error, lines <-chan string,
 	return exchange(ctx, client, send, lines, copies, limit)
 }
 
-func exchange(ctx context.Context, client phone.Client, send func(string) error, lines, copies <-chan string, limit int) error {
+func exchange(ctx context.Context, client phone.Client, send func(string) error, lines <-chan string, copies <-chan phone.Item, limit int) error {
 	// A Wi-Fi link can drop silently. Ping the helper and expect PONG.
 	ping := time.NewTicker(20 * time.Second)
 	defer ping.Stop()
@@ -330,11 +330,12 @@ func exchange(ctx context.Context, client phone.Client, send func(string) error,
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case text, ok := <-copies:
+		case item, ok := <-copies:
 			if !ok {
 				return errors.New("UClip stream closed")
 			}
-			if len(text) > maxTextBytes {
+			text := item.Text
+			if item.Kind != "text" || len(text) > maxTextBytes {
 				continue
 			}
 			started := time.Now()

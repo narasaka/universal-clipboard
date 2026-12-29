@@ -45,7 +45,7 @@ func TestStartIPhoneRetriesBridge(t *testing.T) {
 	}
 	calls := make(chan call, 8)
 	oldRun, oldDelay := runIPhoneBridge, bridgeRestartDelay
-	runIPhoneBridge = func(_ context.Context, id string, wifi bool, _, _ int) error {
+	runIPhoneBridge = func(_ context.Context, id string, wifi bool, _, _ int, _ bool) error {
 		calls <- call{id, wifi}
 		return errors.New("phone asleep")
 	}
@@ -86,7 +86,7 @@ func TestStartIPhoneDefersToOldService(t *testing.T) {
 	}
 	called := false
 	oldRun := runIPhoneBridge
-	runIPhoneBridge = func(context.Context, string, bool, int, int) error { called = true; return nil }
+	runIPhoneBridge = func(context.Context, string, bool, int, int, bool) error { called = true; return nil }
 	t.Cleanup(func() { runIPhoneBridge = oldRun })
 	var out syncBuffer
 	var wg sync.WaitGroup
@@ -101,7 +101,7 @@ func TestStartIPhoneWithoutPairingDoesNothing(t *testing.T) {
 	setupHome(t)
 	called := false
 	oldRun := runIPhoneBridge
-	runIPhoneBridge = func(context.Context, string, bool, int, int) error { called = true; return nil }
+	runIPhoneBridge = func(context.Context, string, bool, int, int, bool) error { called = true; return nil }
 	t.Cleanup(func() { runIPhoneBridge = oldRun })
 	var wg sync.WaitGroup
 	startIPhone(context.Background(), config.Default(), log.New(&syncBuffer{}, "", 0), &wg)
@@ -139,7 +139,7 @@ func testLegacyPause(t *testing.T, check string) {
 		}
 		ctx, cancel := context.WithCancel(context.Background())
 		called := false
-		runIPhoneBridge = func(context.Context, string, bool, int, int) error { called = true; cancel(); return nil }
+		runIPhoneBridge = func(context.Context, string, bool, int, int, bool) error { called = true; cancel(); return nil }
 		var wg sync.WaitGroup
 		startIPhone(ctx, config.Default(), log.New(&syncBuffer{}, "", 0), &wg)
 		wg.Wait()

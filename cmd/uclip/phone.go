@@ -105,7 +105,7 @@ func addPhoneCommands(cmd *cli.Command) {
 	up.Flags = append(up.Flags, &cli.BoolFlag{Name: "external-iphone", Usage: "leave the iPhone bridge to a separate uclip iphone process"})
 	cmd.Commands = append(cmd.Commands, &cli.Command{
 		Name: "iphone", Usage: "Run the paired iPhone bridge in the foreground (use with uclip up --external-iphone)",
-		Flags:  []cli.Flag{&cli.BoolFlag{Name: "wifi", Usage: "also discover the paired phone over Wi-Fi"}},
+		Flags:  []cli.Flag{&cli.BoolFlag{Name: "wifi", Usage: "also discover the paired phone over Wi-Fi"}, &cli.BoolFlag{Name: "images", Usage: "enable image syncing (experimental)"}},
 		Action: runIPhone,
 		Commands: []*cli.Command{{
 			Name: "disable-wifi", Usage: "Turn off wireless access on the paired iPhone via USB",
@@ -141,7 +141,7 @@ func runIPhone(ctx context.Context, c *cli.Command) error {
 	if !cfg.IPhoneEnabled {
 		return errors.New("iPhone sync is paused. Run uclip start --iphone to resume")
 	}
-	return iphone.Run(ctx, id, c.Bool("wifi"), cfg.Port, cfg.MaxPayloadBytes())
+	return iphone.Run(ctx, id, c.Bool("wifi"), cfg.Port, cfg.MaxPayloadBytes(), cfg.SyncImages || c.Bool("images"))
 }
 
 // Update only the selected setting. Preserve other fields, including ones
