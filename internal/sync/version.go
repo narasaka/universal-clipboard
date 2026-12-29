@@ -8,7 +8,7 @@ var Release string
 // supplies the published module version. Local builds can otherwise report
 // the previous tag or a VCS pseudo-version while preparing a release.
 var Version = func() string {
-	const release = "v0.3.0"
+	const release = "v0.4.0"
 	if Release != "" {
 		return Release
 	}
