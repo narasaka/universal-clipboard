@@ -85,25 +85,17 @@ fn build(bin: &Path) -> Option<Build> {
 }
 
 pub fn run(bin: &Path, args: &[&str]) -> Result<String, String> {
-    finish(Command::new(bin).args(args).stdout(Stdio::piped()), args)
+    output(Command::new(bin).args(args), args)
 }
 
 pub fn run_past_exit(bin: &Path, args: &[&str]) -> Result<String, String> {
-    finish(
-        Command::new(bin)
-            .args(args)
-            .stdout(Stdio::piped())
-            .process_group(0),
-        args,
-    )
+    output(Command::new(bin).args(args).process_group(0), args)
 }
 
-fn finish(command: &mut Command, args: &[&str]) -> Result<String, String> {
+fn output(command: &mut Command, args: &[&str]) -> Result<String, String> {
     let out = command
         .stdin(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .and_then(|child| child.wait_with_output())
+        .output()
         .map_err(|err| err.to_string())?;
     if out.status.success() {
         return Ok(String::from_utf8_lossy(&out.stdout).into_owned());

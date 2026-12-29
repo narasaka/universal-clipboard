@@ -13,7 +13,7 @@ use crate::snapshot::Snapshot;
 use crate::update;
 
 const STATUS_INTERVAL: Duration = Duration::from_millis(1500);
-const CLOSING_LIMIT: Duration = Duration::from_secs(3);
+const FINISHING_LIMIT: Duration = Duration::from_secs(8);
 const RUNNING_IN_TERMINAL: &str =
     "UClip is still running in a terminal. Press Ctrl+C there to stop it";
 const MISSING_CLI_INTERVAL: Duration = Duration::from_secs(3);
@@ -50,8 +50,8 @@ impl Backend {
     }
 
     pub fn finish(&mut self) {
-        if let Backend::Live(live) = std::mem::replace(self, Backend::Idle) {
-            live.finish();
+        if let Backend::Live(live) = self {
+            live.finish_requests();
         }
     }
 
@@ -86,9 +86,12 @@ impl Backend {
         }
     }
 
-    pub fn restart(&self) -> Result<(), String> {
+    pub fn restart(&mut self) -> Result<(), String> {
         match self {
-            Backend::Live(_) => update::restart(),
+            Backend::Live(live) => {
+                live.finish_requests();
+                update::restart()
+            }
             _ => Ok(()),
         }
     }
@@ -115,6 +118,7 @@ enum Request {
 
 enum Report {
     Ready(PathBuf, Build),
+    Ran,
     Event(Event),
 }
 
@@ -123,6 +127,7 @@ pub struct Live {
     setup: Option<Setup>,
     reports: Receiver<Report>,
     requests: Sender<Request>,
+    pending: usize,
     events: Receiver<Event>,
     sender: Sender<Event>,
     wake: Waker,
@@ -140,6 +145,7 @@ impl Live {
             setup: None,
             reports,
             requests,
+            pending: 0,
             events,
             sender,
             wake,
@@ -162,17 +168,16 @@ impl Live {
         }
     }
 
-    fn finish(self) {
-        if self.bin.is_none() {
-            return;
+    fn finish_requests(&mut self) {
+        let deadline = Instant::now() + FINISHING_LIMIT;
+        while self.pending > 0 {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match self.reports.recv_timeout(left) {
+                Ok(Report::Ran) => self.pending -= 1,
+                Ok(_) => {}
+                Err(_) => return,
+            }
         }
-        drop(self.requests);
-        let deadline = Instant::now() + CLOSING_LIMIT;
-        while self
-            .reports
-            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-            .is_ok()
-        {}
     }
 
     fn in_background(&self, work: impl FnOnce(&Path) -> Vec<Event> + Send + 'static) {
@@ -186,9 +191,11 @@ impl Live {
         });
     }
 
-    fn run(&self, args: &[&str]) {
+    fn run(&mut self, args: &[&str]) {
         let args = args.iter().map(|arg| arg.to_string()).collect();
-        let _ = self.requests.send(Request::Run(args));
+        if self.requests.send(Request::Run(args)).is_ok() {
+            self.pending += 1;
+        }
     }
 
     fn next_event(&mut self) -> Option<Event> {
@@ -201,6 +208,10 @@ impl Live {
                 Some(Event::CliChecked(Some(build)))
             }
             Report::Event(event) => Some(event),
+            Report::Ran => {
+                self.pending -= 1;
+                self.next_event()
+            }
         }
     }
 }
@@ -220,7 +231,7 @@ fn worker(report: Sender<Report>, requests: Receiver<Request>, wake: Waker) {
         }
         thread::sleep(MISSING_CLI_INTERVAL);
     };
-    let mut last = Snapshot::collect(&bin);
+    let mut last = Snapshot::collect(&bin, &Snapshot::default());
     if !send(Report::Event(Event::Snapshot(last.clone())))
         || !send(Report::Ready(bin.clone(), build))
     {
@@ -238,7 +249,13 @@ fn worker(report: Sender<Report>, requests: Receiver<Request>, wake: Waker) {
             Ok(Request::Run(args)) => {
                 let args: Vec<&str> = args.iter().map(String::as_str).collect();
                 let mut result = cli::run(&bin, &args).map(|_| ());
-                if result.is_ok() && args == ["stop"] && Snapshot::collect(&bin).daemon.is_some() {
+                if !send(Report::Ran) {
+                    return;
+                }
+                if result.is_ok()
+                    && args == ["stop"]
+                    && Snapshot::collect(&bin, &last).daemon.is_some()
+                {
                     result = Err(RUNNING_IN_TERMINAL.into());
                 }
                 let outcome = match result {
@@ -256,7 +273,7 @@ fn worker(report: Sender<Report>, requests: Receiver<Request>, wake: Waker) {
             Err(RecvTimeoutError::Timeout) => false,
             Err(RecvTimeoutError::Disconnected) => return,
         };
-        let snapshot = Snapshot::collect(&bin);
+        let snapshot = Snapshot::collect(&bin, &last);
         if (acted || snapshot != last) && !send(Report::Event(Event::Snapshot(snapshot.clone()))) {
             return;
         }

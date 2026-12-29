@@ -116,7 +116,7 @@ fn read_json<T: Default + for<'de> Deserialize<'de>>(path: &Path) -> T {
         .unwrap_or_default()
 }
 
-fn enabled_units() -> Vec<String> {
+fn enabled_units() -> Option<Vec<String>> {
     cli::run(
         Path::new("systemctl"),
         &[
@@ -127,8 +127,8 @@ fn enabled_units() -> Vec<String> {
             UPGRADE_TIMER,
         ],
     )
+    .ok()
     .map(|shown| enabled(&shown))
-    .unwrap_or_default()
 }
 
 fn enabled(shown: &str) -> Vec<String> {
@@ -141,12 +141,16 @@ fn enabled(shown: &str) -> Vec<String> {
 }
 
 impl Snapshot {
-    pub fn collect(bin: &Path) -> Snapshot {
+    pub fn collect(bin: &Path, last: &Snapshot) -> Snapshot {
         let mut snapshot = Snapshot::saved(&cli::config_home().join("uclip"));
         snapshot.installed = cli::service_unit().exists();
-        let enabled = enabled_units();
-        snapshot.starts_at_login = enabled.iter().any(|unit| unit == SERVICE);
-        snapshot.updates_itself = enabled.iter().any(|unit| unit == UPGRADE_TIMER);
+        if let Some(enabled) = enabled_units() {
+            snapshot.starts_at_login = enabled.iter().any(|unit| unit == SERVICE);
+            snapshot.updates_itself = enabled.iter().any(|unit| unit == UPGRADE_TIMER);
+        } else {
+            snapshot.starts_at_login = last.starts_at_login;
+            snapshot.updates_itself = last.updates_itself;
+        }
         let port = read_json::<Config>(&cli::config_home().join("uclip/config.json")).port();
         snapshot.daemon = cli::run(
             Path::new("timeout"),

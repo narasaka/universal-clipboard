@@ -8,9 +8,11 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/urfave/cli/v3"
 
@@ -250,6 +252,8 @@ func installUnit(name, content string, explicitIPhone bool) error {
 		}
 		keepDisabled = state == "disabled"
 	}
+	_, finishInstall := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer finishInstall()
 	if err := installFile(path, []byte(content)); err != nil {
 		return err
 	}
