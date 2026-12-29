@@ -10,6 +10,7 @@ use crate::state::State;
 use crate::theme::{BODY, CODE, HEADLINE, LABEL, Palette, SETTLE, SMALL};
 
 const STAGGER: f32 = 0.03;
+const GEAR_PATH: &str = "M10.2 5.6 L10.4 2.9 L13.6 2.9 L13.8 5.6 L15.3 6.3 L17.3 4.5 L19.5 6.7 L17.7 8.7 L18.4 10.2 L21.1 10.4 L21.1 13.6 L18.4 13.8 L17.7 15.3 L19.5 17.3 L17.3 19.5 L15.3 17.7 L13.8 18.4 L13.6 21.1 L10.4 21.1 L10.2 18.4 L8.7 17.7 L6.7 19.5 L4.5 17.3 L6.3 15.3 L5.6 13.8 L2.9 13.6 L2.9 10.4 L5.6 10.2 L6.3 8.7 L4.5 6.7 L6.7 4.5 L8.7 6.3Z M12 9a3 3 0 0 1 0 6a3 3 0 0 1 0-6Z";
 const LOGO_PATH: &str = "M29 37V19.5a7.5 7.5 0 0 0-15 0V36a16 16 0 0 0 32 0V13m-7 7 7-7 7 7";
 
 pub fn rise(content: El, index: usize) -> El {
@@ -79,6 +80,30 @@ pub fn quiet(p: &Palette, key: &str, label: &str) -> El {
     button(key, label, p.paper.alpha(0.0), p.muted)
         .hover_fill(p.raised)
         .focus_ring(2.0, 3.0, p.blue)
+}
+
+pub fn gear(p: &Palette, key: &str, label: &str, on: bool) -> El {
+    let ink = if on { p.ink } else { p.muted };
+    el().key(key)
+        .role("button")
+        .label(label)
+        .focusable(true)
+        .cursor(Cursor::Pointer)
+        .size(34.0, 34.0)
+        .radius(10.0)
+        .center()
+        .fill(if on { p.panel } else { p.paper.alpha(0.0) })
+        .hover_fill(p.panel)
+        .focus_ring(2.0, 3.0, p.blue)
+        .press_scale(0.95)
+        .child(
+            canvas(
+                Shape::new()
+                    .stroke_svg(GEAR_PATH, 1.5, LineCap::Round, ink)
+                    .view_box(24.0, 24.0),
+            )
+            .size(20.0, 20.0),
+        )
 }
 
 pub fn logo(size: f32) -> El {

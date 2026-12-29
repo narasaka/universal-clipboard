@@ -1,10 +1,9 @@
+use crate::cli::Build;
 use crate::snapshot::Snapshot;
 
 #[derive(Clone, Debug)]
 pub enum Event {
-    CliChecked {
-        found: bool,
-    },
+    CliChecked(Option<Build>),
     Snapshot(Snapshot),
     SetupLine {
         run: u64,
@@ -16,5 +15,7 @@ pub enum Event {
     },
     Copied,
     Updated,
+    UpdateChecked(Result<Option<String>, String>),
+    UpdateFinished(Result<(), String>),
     ActionFailed(String),
 }

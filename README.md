@@ -22,7 +22,7 @@ Open **UClip** from your app launcher. The app walks you through setup, tests th
 
 The installer needs an x86_64 or arm64 computer with glibc 2.35 or newer, such as Ubuntu 22.04, Debian 12, Fedora or Arch, and a graphical session with systemd user services. It puts `uclip` and `uclip-gui` in `~/.local/bin`. It asks for your password once if it needs to install `usbmuxd` for iPhone or allow USB access for Android.
 
-UClip then checks for a new release every day, verifies its signature, installs it and restarts sync if it was running. Paused sync stays paused. Run `uclip upgrade` to upgrade right away, or `uclip auto-upgrade off` to turn off the daily check.
+UClip then checks for a new release every day, verifies its signature, installs it and restarts sync if it was running. Paused sync stays paused. Run `uclip upgrade` to upgrade right away, or `uclip auto-upgrade off` to turn off the daily check. The app has the same options in **Settings**, along with its version and whether sync starts when you log in.
 
 If you installed UClip with Go or `make install`, run the same command to switch. Your settings and phone pairings stay in place.
 
@@ -163,6 +163,7 @@ Set `mode` to `"relay"` for relay-only sync, or `"hybrid"` to keep Tailscale dis
 | `uclip status` | Show service health, peers, and sync counts. |
 | `uclip start` | Resume the background service. Add `--iphone` or `--android` to enable one phone. |
 | `uclip stop` | Stop the background service. Add `--iphone` or `--android` to pause one phone across logins. |
+| `uclip autostart` | Show whether sync starts when you log in to Linux. Add `on` or `off` to change it. |
 | `uclip upgrade` | Install the latest stable release. Add `--check` to check without installing. |
 | `uclip auto-upgrade` | Show whether the daily upgrade is on. Add `on` or `off` to change it. Needs the Linux installer. |
 | `uclip up` | Run sync in the foreground. Add `--images --files` to enable experimental desktop media sync. |

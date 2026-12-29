@@ -1,7 +1,9 @@
 use crate::backend::Backend;
+use crate::cli::Build;
 use crate::event::Event;
 use crate::pairing::{self, Device, Distro, Failure, Link, Stage};
 use crate::snapshot::Snapshot;
+use crate::update;
 
 const LOGO_ONLY: f64 = 0.05;
 const LOGO_DRAWN: f64 = 0.95;
@@ -20,6 +22,16 @@ pub enum Screen {
     Pairing,
     Done,
     Home,
+    Settings,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Update {
+    Unchecked,
+    Checking,
+    Current,
+    Available(String),
+    Installing(String),
 }
 
 pub const ANDROID_GUIDES: usize = 2;
@@ -39,10 +51,12 @@ pub struct State {
     pub arrived: bool,
     pub notice: Option<String>,
     pub updated: bool,
+    pub update: Update,
+    pub build: Option<Build>,
     pub copied_until: f64,
     pub now: f64,
     pub backend: Backend,
-    cli_found: Option<bool>,
+    cli_checked: bool,
     distro: Distro,
 }
 
@@ -63,10 +77,12 @@ impl State {
             arrived: false,
             notice: None,
             updated: false,
+            update: Update::Unchecked,
+            build: None,
             copied_until: 0.0,
             now: 0.0,
             backend,
-            cli_found: None,
+            cli_checked: false,
             distro: Distro::detect(),
         }
     }
@@ -104,17 +120,22 @@ impl State {
     }
 
     fn leave_logo(&mut self) {
-        match self.cli_found {
-            None => {}
-            Some(false) => self.screen = Screen::MissingCli,
-            Some(true) if self.snapshot.is_set_up() => self.screen = Screen::Home,
-            Some(true) => self.screen = Screen::Welcome,
+        if !self.cli_checked {
+            return;
         }
+        self.screen = match self.build {
+            None => Screen::MissingCli,
+            Some(_) if self.snapshot.is_set_up() => Screen::Home,
+            Some(_) => Screen::Welcome,
+        };
     }
 
     fn apply(&mut self, event: Event) {
         match event {
-            Event::CliChecked { found } => self.cli_found = Some(found),
+            Event::CliChecked(build) => {
+                self.cli_checked = true;
+                self.build = build;
+            }
             Event::Snapshot(snapshot) => self.observe(snapshot),
             Event::SetupLine { run, line } if run == self.run && self.stage != Stage::Start => {
                 if let Some(stage) = pairing::stage_for_line(&line) {
@@ -125,6 +146,14 @@ impl State {
             Event::SetupLine { .. } | Event::SetupFinished { .. } => {}
             Event::Copied => self.greeted = true,
             Event::Updated => self.updated = true,
+            Event::UpdateChecked(Ok(newer)) => {
+                self.update = newer.map_or(Update::Current, Update::Available);
+            }
+            Event::UpdateChecked(Err(error)) => {
+                self.update = Update::Unchecked;
+                self.notice = Some(pairing::explain(&error, self.distro).message);
+            }
+            Event::UpdateFinished(result) => self.finish_update(result),
             Event::ActionFailed(error) => {
                 self.notice = Some(pairing::explain(&error, self.distro).message);
             }
@@ -164,6 +193,24 @@ impl State {
         }
     }
 
+    fn finish_update(&mut self, result: Result<(), String>) {
+        let Update::Installing(version) = self.update.clone() else {
+            return;
+        };
+        match result {
+            Ok(()) => {
+                self.update = Update::Current;
+                if let Some(build) = &mut self.build {
+                    build.version = version;
+                }
+            }
+            Err(error) => {
+                self.update = Update::Available(version);
+                self.notice = Some(pairing::explain(&error, self.distro).message);
+            }
+        }
+    }
+
     fn last_sync(&self) -> String {
         self.snapshot
             .daemon
@@ -198,6 +245,7 @@ impl State {
 
     pub fn back(&mut self) {
         match self.screen {
+            Screen::Settings => self.go(Screen::Home),
             Screen::Devices if self.snapshot.is_set_up() => self.go(Screen::Home),
             Screen::Devices => self.go(Screen::Welcome),
             Screen::Connection => self.go(Screen::Devices),
@@ -217,7 +265,7 @@ impl State {
 
     pub fn can_go_back(&self) -> bool {
         match self.screen {
-            Screen::Devices | Screen::Connection | Screen::Guide(_) => true,
+            Screen::Devices | Screen::Connection | Screen::Guide(_) | Screen::Settings => true,
             Screen::Pairing => !(self.running && self.stage == Stage::Start),
             _ => false,
         }
@@ -280,6 +328,44 @@ impl State {
         }
         self.backend
             .run(&[if on { "start" } else { "stop" }, flag], self.now);
+    }
+
+    pub fn set_start_at_login(&mut self, on: bool) {
+        self.notice = None;
+        self.snapshot.starts_at_login = on;
+        self.backend
+            .run(&["autostart", if on { "on" } else { "off" }], self.now);
+    }
+
+    pub fn set_automatic_updates(&mut self, on: bool) {
+        self.notice = None;
+        self.snapshot.updates_itself = on;
+        self.backend
+            .run(&["auto-upgrade", if on { "on" } else { "off" }], self.now);
+    }
+
+    pub fn check_for_update(&mut self) {
+        self.notice = None;
+        self.update = Update::Checking;
+        self.backend.check_for_update(self.now);
+    }
+
+    pub fn install_update(&mut self) {
+        let Update::Available(version) = &self.update else {
+            return;
+        };
+        self.notice = None;
+        self.update = Update::Installing(version.clone());
+        self.backend.install_update(self.now);
+    }
+
+    pub fn version(&self) -> &str {
+        let cli = self.build.as_ref().map(|build| build.version.as_str());
+        update::VERSION.or(cli).unwrap_or_default()
+    }
+
+    pub fn packaged(&self) -> bool {
+        self.build.as_ref().is_some_and(|build| build.packaged)
     }
 
     pub fn restart(&mut self) {

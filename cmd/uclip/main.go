@@ -37,7 +37,11 @@ func main() {
 }
 
 func printVersion(c *cli.Command) {
-	fmt.Fprintf(c.Writer, "uclip %s (%s/%s)\n", usync.Version, runtime.GOOS, runtime.GOARCH)
+	origin := ""
+	if usync.Release == "" {
+		origin = ", built from source"
+	}
+	fmt.Fprintf(c.Writer, "uclip %s (%s/%s%s)\n", usync.Version, runtime.GOOS, runtime.GOARCH, origin)
 }
 
 func command() *cli.Command {

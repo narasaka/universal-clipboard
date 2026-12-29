@@ -6,11 +6,15 @@ use serde::Deserialize;
 use crate::cli;
 
 const DEFAULT_PORT: u16 = 8377;
+const SERVICE: &str = "uclip.service";
+const UPGRADE_TIMER: &str = "uclip-upgrade.timer";
 const STATUS_TIMEOUT: &str = "5";
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Snapshot {
     pub installed: bool,
+    pub starts_at_login: bool,
+    pub updates_itself: bool,
     pub iphone: Option<Phone>,
     pub android: Option<Phone>,
     pub daemon: Option<Daemon>,
@@ -112,10 +116,37 @@ fn read_json<T: Default + for<'de> Deserialize<'de>>(path: &Path) -> T {
         .unwrap_or_default()
 }
 
+fn enabled_units() -> Vec<String> {
+    cli::run(
+        Path::new("systemctl"),
+        &[
+            "--user",
+            "show",
+            "--property=Id,UnitFileState",
+            SERVICE,
+            UPGRADE_TIMER,
+        ],
+    )
+    .map(|shown| enabled(&shown))
+    .unwrap_or_default()
+}
+
+fn enabled(shown: &str) -> Vec<String> {
+    shown
+        .split("\n\n")
+        .filter(|unit| unit.lines().any(|line| line == "UnitFileState=enabled"))
+        .filter_map(|unit| unit.lines().find_map(|line| line.strip_prefix("Id=")))
+        .map(str::to_owned)
+        .collect()
+}
+
 impl Snapshot {
     pub fn collect(bin: &Path) -> Snapshot {
         let mut snapshot = Snapshot::saved(&cli::config_home().join("uclip"));
         snapshot.installed = cli::service_unit().exists();
+        let enabled = enabled_units();
+        snapshot.starts_at_login = enabled.iter().any(|unit| unit == SERVICE);
+        snapshot.updates_itself = enabled.iter().any(|unit| unit == UPGRADE_TIMER);
         let port = read_json::<Config>(&cli::config_home().join("uclip/config.json")).port();
         snapshot.daemon = cli::run(
             Path::new("timeout"),

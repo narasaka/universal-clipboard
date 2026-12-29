@@ -1,0 +1,74 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+const statefulSystemctl = `#!/bin/sh
+echo "$2" >> "$HOME/calls"
+unit="$XDG_CONFIG_HOME/systemd/user/uclip.service"
+case "$2 $3" in
+  "show --property=LoadState") test -e "$unit" && echo loaded || echo not-found ;;
+  "show --property=UnitFileState") test ! -e "$unit" || { test -e "$HOME/enabled" && echo enabled || echo disabled; } ;;
+  enable*|reenable*) test -z "$FAIL_ENABLE" || exit 1; : > "$HOME/enabled" ;;
+  disable*) rm -f "$HOME/enabled" ;;
+esac
+`
+
+func startsAtLogin(home string) bool {
+	_, err := os.Stat(filepath.Join(home, "enabled"))
+	return err == nil
+}
+
+func systemctlHome(t *testing.T) string {
+	t.Helper()
+	home := setupHome(t)
+	t.Setenv("PATH", filepath.Join(home, "bin")+":/usr/bin:/bin")
+	if err := os.WriteFile(filepath.Join(home, "bin", "systemctl"), []byte(statefulSystemctl), 0755); err != nil {
+		t.Fatal(err)
+	}
+	return home
+}
+
+func TestSetupKeepsAutostartOff(t *testing.T) {
+	home := systemctlHome(t)
+	for _, step := range []struct {
+		args []string
+		want bool
+	}{
+		{[]string{"setup"}, true},
+		{[]string{"autostart", "off"}, false},
+		{[]string{"setup"}, false},
+		{[]string{"autostart", "on"}, true},
+		{[]string{"setup"}, true},
+	} {
+		if err := runCLI(step.args...); err != nil {
+			t.Fatal(err)
+		}
+		if got := startsAtLogin(home); got != step.want {
+			t.Fatalf("after uclip %s, starts at login = %v", strings.Join(step.args, " "), got)
+		}
+	}
+	calls, err := os.ReadFile(filepath.Join(home, "calls"))
+	if err != nil || strings.Count(string(calls), "restart\n") != 3 || strings.Contains(string(calls), "stop\n") {
+		t.Fatalf("changing autostart should leave running sync alone: %s (%v)", calls, err)
+	}
+}
+
+func TestSetupEnablesAutostartAfterAFailedFirstRun(t *testing.T) {
+	home := systemctlHome(t)
+	t.Setenv("FAIL_ENABLE", "1")
+	if err := installUnit("uclip", desktopUnit("/bin/uclip", ""), false); err == nil {
+		t.Fatal("wanted enable failure")
+	}
+	t.Setenv("FAIL_ENABLE", "")
+	if err := runCLI("setup"); err != nil {
+		t.Fatal(err)
+	}
+	if !startsAtLogin(home) {
+		t.Fatal("the failed setup left autostart off")
+	}
+}

@@ -1,11 +1,11 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread;
 use std::time::Duration;
 
 use rune::Waker;
 
-use crate::cli::{self, Setup};
+use crate::cli::{self, Build, Setup};
 use crate::demo::Demo;
 use crate::event::Event;
 use crate::pairing::{Device, Link};
@@ -48,6 +48,31 @@ impl Backend {
         }
     }
 
+    pub fn check_for_update(&mut self, now: f64) {
+        match self {
+            Backend::Idle => {}
+            Backend::Live(live) => {
+                live.in_background(|bin| vec![Event::UpdateChecked(update::check(bin))]);
+            }
+            Backend::Demo(demo) => demo.check_for_update(now),
+        }
+    }
+
+    pub fn install_update(&mut self, now: f64) {
+        match self {
+            Backend::Idle => {}
+            Backend::Live(live) => live.in_background(|bin| {
+                let result = update::install(bin);
+                let replaced = update::installed().map(|_| Event::Updated);
+                replaced
+                    .into_iter()
+                    .chain([Event::UpdateFinished(result)])
+                    .collect()
+            }),
+            Backend::Demo(demo) => demo.install_update(now),
+        }
+    }
+
     pub fn expect_copy_from(&mut self, device: Device, now: f64) {
         if let Backend::Demo(demo) = self {
             demo.expect_copy_from(device, now);
@@ -82,7 +107,7 @@ enum Request {
 }
 
 enum Report {
-    Ready(PathBuf),
+    Ready(PathBuf, Build),
     Event(Event),
 }
 
@@ -91,8 +116,8 @@ pub struct Live {
     setup: Option<Setup>,
     reports: Receiver<Report>,
     requests: Sender<Request>,
-    setup_events: Receiver<Event>,
-    setup_sender: Sender<Event>,
+    events: Receiver<Event>,
+    sender: Sender<Event>,
     wake: Waker,
 }
 
@@ -100,7 +125,7 @@ impl Live {
     pub fn start(wake: Waker) -> Live {
         let (report, reports) = channel();
         let (requests, inbox) = channel();
-        let (setup_sender, setup_events) = channel();
+        let (sender, events) = channel();
         let worker_wake = wake.clone();
         thread::spawn(move || worker(report, inbox, worker_wake));
         Live {
@@ -108,8 +133,8 @@ impl Live {
             setup: None,
             reports,
             requests,
-            setup_events,
-            setup_sender,
+            events,
+            sender,
             wake,
         }
     }
@@ -118,22 +143,27 @@ impl Live {
         self.setup = None;
         let Some(bin) = &self.bin else { return };
         let args = device.setup_args(link);
-        let started = Setup::start(
-            bin,
-            &args,
-            run,
-            self.setup_sender.clone(),
-            self.wake.clone(),
-        );
+        let started = Setup::start(bin, &args, run, self.sender.clone(), self.wake.clone());
         match started {
             Ok(setup) => self.setup = Some(setup),
             Err(error) => {
-                let _ = self.setup_sender.send(Event::SetupFinished {
+                let _ = self.sender.send(Event::SetupFinished {
                     run,
                     result: Err(error),
                 });
             }
         }
+    }
+
+    fn in_background(&self, work: impl FnOnce(&Path) -> Vec<Event> + Send + 'static) {
+        let Some(bin) = self.bin.clone() else { return };
+        let (sender, wake) = (self.sender.clone(), self.wake.clone());
+        thread::spawn(move || {
+            for event in work(&bin) {
+                let _ = sender.send(event);
+            }
+            wake();
+        });
     }
 
     fn run(&self, args: &[&str]) {
@@ -142,13 +172,13 @@ impl Live {
     }
 
     fn next_event(&mut self) -> Option<Event> {
-        if let Ok(event) = self.setup_events.try_recv() {
+        if let Ok(event) = self.events.try_recv() {
             return Some(event);
         }
         match self.reports.try_recv().ok()? {
-            Report::Ready(bin) => {
+            Report::Ready(bin, build) => {
                 self.bin = Some(bin);
-                Some(Event::CliChecked { found: true })
+                Some(Event::CliChecked(Some(build)))
             }
             Report::Event(event) => Some(event),
         }
@@ -161,17 +191,19 @@ fn worker(report: Sender<Report>, requests: Receiver<Request>, wake: Waker) {
         wake();
         alive
     };
-    let bin = loop {
-        if let Some(bin) = cli::locate() {
-            break bin;
+    let (bin, build) = loop {
+        if let Some(found) = cli::locate() {
+            break found;
         }
-        if !send(Report::Event(Event::CliChecked { found: false })) {
+        if !send(Report::Event(Event::CliChecked(None))) {
             return;
         }
         thread::sleep(MISSING_CLI_INTERVAL);
     };
     let mut last = Snapshot::collect(&bin);
-    if !send(Report::Event(Event::Snapshot(last.clone()))) || !send(Report::Ready(bin.clone())) {
+    if !send(Report::Event(Event::Snapshot(last.clone())))
+        || !send(Report::Ready(bin.clone(), build))
+    {
         return;
     }
     let mut updated = false;
