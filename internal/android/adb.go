@@ -61,7 +61,7 @@ func (d device) connect(ctx context.Context, pair bool) (connection, error) {
 	if d.usb != nil {
 		raw, err = d.usb.open()
 	} else {
-		raw, err = (&net.Dialer{}).DialContext(ctx, "tcp", d.transport)
+		raw, err = (&net.Dialer{KeepAlive: -1}).DialContext(ctx, "tcp", d.transport)
 	}
 	if err != nil {
 		return nil, err

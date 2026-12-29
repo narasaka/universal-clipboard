@@ -167,7 +167,7 @@ func TestSessionRejectsWrongPhoneAndEarlyClipboard(t *testing.T) {
 				}
 				return "UCLIP_OK"
 			})
-			ready, err := session(t.Context(), sharedPhone{s, "phone"}, nil, "paired", "Wi-Fi", "", 1024)
+			ready, err := session(t.Context(), sharedPhone{s, "phone"}, nil, "paired", "Wi-Fi", "", 1024, nil)
 			if ready || err == nil || strings.Contains(err.Error(), "ZGF0YQ") || strings.Contains(err.Error(), "other") {
 				t.Fatalf("unexpected startup error: %v", err)
 			}
@@ -375,7 +375,7 @@ func TestXiaomiDiagnosticOverSharedServer(t *testing.T) {
 			prev := log.Writer()
 			log.SetOutput(&out)
 			defer log.SetOutput(prev)
-			ready, err := session(t.Context(), transports[0], transports[1], "paired", "Wi-Fi", "", 1024)
+			ready, err := session(t.Context(), transports[0], transports[1], "paired", "Wi-Fi", "", 1024, nil)
 			if ready || err == nil {
 				t.Fatalf("unexpected session result: %v, %v", ready, err)
 			}
@@ -383,5 +383,27 @@ func TestXiaomiDiagnosticOverSharedServer(t *testing.T) {
 				t.Fatalf("missing Xiaomi diagnostic in log: %q", out.String())
 			}
 		})
+	}
+}
+
+func TestUnreachableDirectWiFiLeavesServerUnconnected(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := ln.Addr().String()
+	ln.Close()
+	fakeServer(t, func(id, cmd string) string {
+		if cmd != "host:devices" {
+			t.Errorf("asked the adb server for %s", cmd)
+		}
+		return ""
+	})
+	if _, err := hostKey(true); err != nil {
+		t.Fatal(err)
+	}
+	f := finder{pairing: Pairing{Serial: "paired", Address: address}}
+	if c, _, _ := f.find(t.Context()); c != nil {
+		t.Fatal("connected to an unreachable phone")
 	}
 }

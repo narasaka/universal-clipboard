@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -61,7 +63,7 @@ func TestSyncBothWays(t *testing.T) {
 	fromPhone := make(chan string)
 	send := func(line string) error { toPhone <- line; return nil }
 	done := make(chan error, 1)
-	go func() { done <- syncText(ctx, send, fromPhone, url, 1024, "USB") }()
+	go func() { done <- syncText(ctx, send, fromPhone, url, 1024, "USB", nil) }()
 
 	// Desktop copies reach the phone, except the phone's own and oversized ones.
 	for _, event := range []map[string]string{
@@ -116,7 +118,7 @@ func TestSyncBothWays(t *testing.T) {
 func TestSyncNeedsDaemonStream(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	defer srv.Close()
-	err := syncText(context.Background(), func(string) error { return nil }, nil, srv.URL, 1024, "USB")
+	err := syncText(context.Background(), func(string) error { return nil }, nil, srv.URL, 1024, "USB", nil)
 	if err == nil || !strings.Contains(err.Error(), "live clipboard stream") {
 		t.Fatalf("want stream error, got %v", err)
 	}
@@ -142,7 +144,7 @@ func TestOversizeCopyDoesNotDropStream(t *testing.T) {
 	toPhone := make(chan string, 2)
 	done := make(chan error, 1)
 	go func() {
-		done <- syncText(ctx, func(line string) error { toPhone <- line; return nil }, nil, url, 5<<20, "USB")
+		done <- syncText(ctx, func(line string) error { toPhone <- line; return nil }, nil, url, 5<<20, "USB", nil)
 	}()
 	for _, text := range []string{strings.Repeat("x", 2<<20), "ok"} {
 		select {
@@ -229,4 +231,78 @@ func TestHeartbeatExcludesSlowWrites(t *testing.T) {
 			t.Fatalf("missing heartbeat should disconnect, got %v", err)
 		}
 	})
+}
+
+func TestSleepingPhoneIsPingedRarelyButStillChecked(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		lines := make(chan string)
+		done := make(chan error, 1)
+		var pings atomic.Int32
+		var unplugged atomic.Bool
+		send := func(string) error {
+			pings.Add(1)
+			if !unplugged.Load() {
+				go func() { lines <- "PONG" }()
+			}
+			return nil
+		}
+		go func() { done <- exchange(t.Context(), phone.Client{}, send, lines, nil, 1024) }()
+		lines <- "ASLEEP"
+		time.Sleep(time.Hour + time.Second)
+		if got := pings.Load(); got < 1 || got > 12 {
+			t.Fatalf("sent %d pings in an hour with the screen off", got)
+		}
+		lines <- "AWAKE"
+		pings.Store(0)
+		time.Sleep(time.Minute + time.Second)
+		if got := pings.Load(); got != 3 {
+			t.Fatalf("sent %d pings in a minute with the screen on", got)
+		}
+		lines <- "ASLEEP"
+		synctest.Wait()
+		unplugged.Store(true)
+		start := time.Now()
+		if err := <-done; err == nil || !strings.Contains(err.Error(), "phone stopped responding") {
+			t.Fatalf("lost link: %v", err)
+		}
+		if waited := time.Since(start); waited > 6*time.Minute {
+			t.Fatalf("noticed the lost link after %s", waited)
+		}
+	})
+}
+
+func TestFailedCopyIsSentAgainAfterReconnect(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	daemon, url := newFakeDaemon(t)
+	done := make(chan error, 1)
+	go func() {
+		done <- syncText(ctx, func(string) error { return io.ErrClosedPipe }, nil, url, 1024, "Wi-Fi", nil)
+	}()
+	select {
+	case daemon.events <- map[string]string{"origin": "linux", "text": "ok"}:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	var failed *undeliveredCopy
+	if err := <-done; !errors.As(err, &failed) {
+		t.Fatalf("lost the copy: %v", err)
+	}
+
+	for age, want := range map[time.Duration]int{time.Minute: 1, resendDeadline: 0} {
+		lines := make(chan string)
+		close(lines)
+		var sent []string
+		failed.copiedAt = time.Now().Add(-age)
+		syncText(ctx, func(line string) error { sent = append(sent, line); return nil }, lines, url, 1024, "Wi-Fi", failed)
+		if len(sent) != want || want == 1 && (!strings.HasPrefix(sent[0], "RESEND 60") || !strings.HasSuffix(sent[0], " b2s=")) {
+			t.Errorf("copy from %s ago: sent %q", age, sent)
+		}
+	}
+
+	failed.copiedAt = time.Now()
+	err := syncText(ctx, func(string) error { return io.ErrClosedPipe }, nil, url, 1024, "Wi-Fi", failed)
+	if again := (*undeliveredCopy)(nil); err == nil || errors.As(err, &again) {
+		t.Fatalf("a copy that failed twice would reconnect again: %v", err)
+	}
 }
