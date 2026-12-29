@@ -16,23 +16,24 @@ const DefaultPort = 8377
 
 // Config stores persistent settings for a uclip node.
 type Config struct {
-	DeviceID        string   `json:"device_id"`
-	DeviceName      string   `json:"device_name"`
-	Port            int      `json:"port"`
-	Mode            string   `json:"mode"` // "tailscale" (default), "relay", or "hybrid"
-	RelayURL        string   `json:"relay_url,omitempty"`
-	Room            string   `json:"room,omitempty"`
-	Secret          string   `json:"secret,omitempty"`
-	StaticPeers     []string `json:"static_peers,omitempty"` // optional host:port list
-	ExcludePeers    []string `json:"exclude_peers,omitempty"`
-	MaxPayloadMB    int      `json:"max_payload_mb"`
-	SyncFiles       bool     `json:"sync_files"`
-	SyncImages      bool     `json:"sync_images"`
-	SyncRemoteApple bool     `json:"sync_remote_apple"` // macOS: resolve com.apple.is-remote-clipboard (iOS Universal Clipboard)
-	PollIntervalMs  int      `json:"poll_interval_ms"`  // macOS/X11 poll cadence
-	PullOnStart     bool     `json:"pull_on_start"`
-	IPhoneEnabled   bool     `json:"iphone_enabled"`  // local iPhone helper API
-	AndroidEnabled  bool     `json:"android_enabled"` // Android sync over adb in the daemon
+	DeviceID         string   `json:"device_id"`
+	DeviceName       string   `json:"device_name"`
+	Port             int      `json:"port"`
+	Mode             string   `json:"mode"` // "tailscale" (default), "relay", or "hybrid"
+	RelayURL         string   `json:"relay_url,omitempty"`
+	Room             string   `json:"room,omitempty"`
+	Secret           string   `json:"secret,omitempty"`
+	StaticPeers      []string `json:"static_peers,omitempty"` // optional host:port list
+	ExcludePeers     []string `json:"exclude_peers,omitempty"`
+	MaxPayloadMB     int      `json:"max_payload_mb"`
+	SyncFiles        bool     `json:"sync_files"`
+	SyncImages       bool     `json:"sync_images"`
+	SyncRemoteApple  bool     `json:"sync_remote_apple"` // macOS: resolve com.apple.is-remote-clipboard (iOS Universal Clipboard)
+	PollIntervalMs   int      `json:"poll_interval_ms"`  // macOS/X11 poll cadence
+	PullOnStart      bool     `json:"pull_on_start"`
+	IPhoneEnabled    bool     `json:"iphone_enabled"`  // local iPhone helper API
+	AndroidEnabled   bool     `json:"android_enabled"` // Android sync over adb in the daemon
+	IPhoneWhileAwake bool     `json:"iphone_while_awake,omitempty"`
 }
 
 // DefaultPath returns ~/.config/uclip/config.json.

@@ -14,12 +14,18 @@ import (
 )
 
 const changed = "com.apple.pasteboard.notify.changed"
+const locked = "com.apple.springboard.lockcomplete"
 const origin = "iPhone (CoreDevice)"
+
+var errTextNotReady = errors.New("the iPhone listed text but returned none")
 
 func Run(ctx context.Context, id string, wifi bool, port, limit int) error {
 	// A successful mount changes the advertised services. Reopen the
 	// tunnel once, including when running without a service manager.
-	err := runBridge(ctx, id, wifi, port, limit, true)
+	sync := func(ctx context.Context, request requestFunc, events <-chan struct{}, _ <-chan struct{}) error {
+		return syncText(ctx, request, events, fmt.Sprintf("http://127.0.0.1:%d", port), limit)
+	}
+	err := runBridge(ctx, id, wifi, true, sync)
 	if err != nil {
 		return err
 	}
@@ -27,11 +33,14 @@ func Run(ctx context.Context, id string, wifi bool, port, limit int) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	case <-time.After(3 * time.Second):
-		return runBridge(ctx, id, wifi, port, limit, false)
+		return runBridge(ctx, id, wifi, false, sync)
 	}
 }
 
-func runBridge(ctx context.Context, id string, wifi bool, port, limit int, allowMount bool) error {
+type syncFunc func(ctx context.Context, request requestFunc, events, locks <-chan struct{}) error
+
+func runBridge(ctx context.Context, id string, wifi, allowMount bool, sync syncFunc) error {
+	started := time.Now()
 	var proxy net.Conn
 	var device ios.DeviceEntry
 	for waiting := false; ; waiting = true {
@@ -58,7 +67,7 @@ func runBridge(ctx context.Context, id string, wifi bool, port, limit int, allow
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(3 * time.Second):
+		case <-time.After(retryAfter(time.Since(started))):
 		}
 	}
 	defer proxy.Close()
@@ -90,7 +99,8 @@ func runBridge(ctx context.Context, id string, wifi bool, port, limit int, allow
 	}
 	defer notifications.Close()
 	notes := ios.NewPlistCodecReadWriter(notifications, notifications)
-	if ios.RsdCheckin(notifications) != nil || notes.Write(dict{"Command": "ObserveNotification", "Name": changed}) != nil {
+	if ios.RsdCheckin(notifications) != nil || notes.Write(dict{"Command": "ObserveNotification", "Name": changed}) != nil ||
+		notes.Write(dict{"Command": "ObserveNotification", "Name": locked}) != nil {
 		return errors.New("could not subscribe to iPhone notifications")
 	}
 	notifications.SetDeadline(time.Time{})
@@ -104,16 +114,30 @@ func runBridge(ctx context.Context, id string, wifi bool, port, limit int, allow
 		return errors.New("could not start the pasteboard service")
 	}
 	events := make(chan struct{}, 1)
-	go watchPhone(ctx, notes, events)
-	return syncText(ctx, boardClient(conn, client), events, fmt.Sprintf("http://127.0.0.1:%d", port), limit)
+	locks := make(chan struct{}, 1)
+	go watchPhone(ctx, notes, events, locks)
+	return sync(ctx, boardClient(conn, client), events, locks)
 }
 
-func watchPhone(ctx context.Context, notes ios.PlistCodecReadWriter, events chan<- struct{}) {
+func retryAfter(waited time.Duration) time.Duration {
+	if waited < 15*time.Second {
+		return 300 * time.Millisecond
+	}
+	return 3 * time.Second
+}
+
+func watchPhone(ctx context.Context, notes ios.PlistCodecReadWriter, events, locks chan<- struct{}) {
 	defer close(events)
 	for ctx.Err() == nil {
 		var note struct{ Command, Name string }
 		if notes.Read(&note) != nil || note.Command == "ProxyDeath" {
 			return
+		}
+		if note.Name == locked {
+			select {
+			case locks <- struct{}{}:
+			default:
+			}
 		}
 		if note.Name == changed {
 			// Changes coalesce on the general pasteboard.
@@ -163,35 +187,50 @@ func syncText(ctx context.Context, request requestFunc, events <-chan struct{}, 
 			}
 		case <-ticker.C: // Also detect a silently broken Wi-Fi connection.
 		}
-		info, err := request(pull("allPromised"))
-		if err != nil {
-			return errors.New("could not check the iPhone pasteboard")
+		latest, text, err := newText(request, seen)
+		if err != nil && !errors.Is(err, errTextNotReady) {
+			return err
 		}
-		if info.revision == seen {
-			continue
-		}
-		seen = info.revision
-		if !info.offersText() {
-			continue
-		}
-		// Resolving secondary rich representations can stall Notes for a minute.
-		data, err := request(pull("promiseSecondary"))
-		if err != nil {
-			return errors.New("could not read the iPhone pasteboard")
-		}
-		text := data.text()
-		if text == "" && data.listsTextAfterRichFormat() {
-			data, err = request(pull("allResolved"))
-			if err != nil {
-				return errors.New("could not read the iPhone pasteboard text")
-			}
-			text = data.text()
-		}
-		seen = data.revision
-		if text != "" && len(text) <= limit {
-			if client.Push(ctx, text) != nil {
-				return errors.New("could not send phone copy to the local UClip daemon")
-			}
+		seen = latest
+		if err := pushText(ctx, client, text, limit); err != nil {
+			return err
 		}
 	}
+}
+
+func newText(request requestFunc, seen revision) (revision, string, error) {
+	info, err := request(pull("allPromised"))
+	if err != nil {
+		return seen, "", errors.New("could not check the iPhone pasteboard")
+	}
+	if info.revision == seen || !info.offersText() {
+		return info.revision, "", nil
+	}
+	// Resolving secondary rich representations can stall Notes for a minute.
+	data, err := request(pull("promiseSecondary"))
+	if err != nil {
+		return seen, "", errors.New("could not read the iPhone pasteboard")
+	}
+	text := data.text()
+	if text == "" && data.listsTextAfterRichFormat() {
+		data, err = request(pull("allResolved"))
+		if err != nil {
+			return seen, "", errors.New("could not read the iPhone pasteboard text")
+		}
+		text = data.text()
+	}
+	if text == "" {
+		return data.revision, "", errTextNotReady
+	}
+	return data.revision, text, nil
+}
+
+func pushText(ctx context.Context, client phone.Client, text string, limit int) error {
+	if text == "" || len(text) > limit {
+		return nil
+	}
+	if client.Push(ctx, text) != nil {
+		return errors.New("could not send phone copy to the local UClip daemon")
+	}
+	return nil
 }

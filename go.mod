@@ -4,6 +4,7 @@ go 1.26.0
 
 require (
 	github.com/danielpaulus/go-ios v1.3.2
+	github.com/godbus/dbus/v5 v5.1.0
 	github.com/google/uuid v1.1.2
 	github.com/grandcat/zeroconf v1.0.0
 	github.com/jezek/xgb v1.3.1

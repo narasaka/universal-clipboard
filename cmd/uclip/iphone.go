@@ -26,7 +26,10 @@ func iphoneSettingsPath() string {
 	return filepath.Join(filepath.Dir(config.DefaultPath()), "iphone.json")
 }
 
-var runIPhoneBridge = iphone.Run
+var (
+	runIPhoneBridge = iphone.Run
+	runIPhoneAwake  = iphone.RunWhileAwake
+)
 
 // The old unit may be disabled or temporarily stopped. Its presence still
 // means setup hasn't handed responsibility to the daemon.
@@ -74,8 +77,12 @@ func startIPhone(ctx context.Context, cfg *config.Config, logger *log.Logger, wg
 		logger.Printf("iphone: cannot read %s. Run uclip setup --iphone --reuse (add --wifi if needed)", iphoneSettingsPath())
 		return
 	}
+	run := runIPhoneBridge
+	if cfg.IPhoneWhileAwake {
+		run = runIPhoneAwake
+	}
 	startBridge(ctx, wg, logger, "iphone", func() error {
-		return runIPhoneBridge(ctx, id, settings.WiFi, cfg.Port, cfg.MaxPayloadBytes())
+		return run(ctx, id, settings.WiFi, cfg.Port, cfg.MaxPayloadBytes())
 	})
 }
 

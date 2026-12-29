@@ -17,6 +17,13 @@ import Docs from '../../layouts/Docs.astro';
     </ol>
   </section>
 
+  <section id="while-awake">
+    <h2>Save iPhone battery overnight (experimental)</h2>
+    <p>UClip can close the Wi-Fi link when your iPhone locks and reopen it when the screen turns on. Copies stay instant while you use the phone, and the newest copy from your computer is sent when it wakes. This needs a Linux computer with Bluetooth, and Bluetooth turned on in your iPhone settings.</p>
+    <p>Set <code>Experimental = true</code> under <code>[General]</code> in <code>/etc/bluetooth/main.conf</code> and restart Bluetooth. Add <code>"iphone_while_awake": true</code> to <code>~/.config/uclip/config.json</code>, then run <code>uclip stop</code> and <code>uclip start</code>.</p>
+    <p>If UClip can't hear the iPhone over Bluetooth, the link stays open.</p>
+  </section>
+
   <section id="verify">
     <h2>Test both directions</h2>
     <p>Watch the Linux service log. The first connection may need internet access to download a Developer Disk Image.</p>
