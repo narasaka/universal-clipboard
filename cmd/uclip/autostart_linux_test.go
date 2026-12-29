@@ -60,6 +60,27 @@ func TestSetupKeepsAutostartOff(t *testing.T) {
 
 func TestSetupEnablesAutostartAfterAFailedFirstRun(t *testing.T) {
 	home := systemctlHome(t)
+	blocked := filepath.Join(home, "config", "autostart")
+	if err := installFile(blocked, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := runCLI("setup"); err == nil {
+		t.Fatal("wanted an autostart entry failure")
+	}
+	if err := os.Remove(blocked); err != nil {
+		t.Fatal(err)
+	}
+	if err := runCLI("setup"); err != nil {
+		t.Fatal(err)
+	}
+	if !startsAtLogin(home) {
+		t.Fatal("a blocked autostart entry left autostart off")
+	}
+	for _, leftover := range []string{"enabled", "config/systemd/user/uclip.service"} {
+		if err := os.Remove(filepath.Join(home, leftover)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	t.Setenv("FAIL_ENABLE", "1")
 	if err := installUnit("uclip", desktopUnit("/bin/uclip", ""), false); err == nil {
 		t.Fatal("wanted enable failure")

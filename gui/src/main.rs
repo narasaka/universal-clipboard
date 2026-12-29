@@ -114,6 +114,9 @@ const SCENES: &[Scene] = &[
         *s = State::new(Backend::Demo(Demo::already_paired()));
         s.go(Screen::Settings);
     }),
+    ("settings-before-setup", |s| {
+        onboarding(s, Device::IPhone, Screen::Settings)
+    }),
     ("settings-checking", |s| {
         *s = State::new(Backend::Demo(Demo::already_paired()));
         s.go(Screen::Settings);
@@ -200,6 +203,6 @@ fn main() {
     })
     .app_id(APP_ID)
     .args(args)
-    .on_close(|s, _| s.cancel_setup())
+    .on_close(|s, _| s.close())
     .run();
 }

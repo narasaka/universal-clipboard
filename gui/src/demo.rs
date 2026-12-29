@@ -25,9 +25,13 @@ struct Pairing {
 
 impl Demo {
     pub fn new() -> Demo {
+        let world = Snapshot {
+            updates_itself: true,
+            ..Snapshot::default()
+        };
         Demo {
             queue: vec![
-                (0.0, Event::Snapshot(Snapshot::default())),
+                (0.0, Event::Snapshot(world.clone())),
                 (
                     0.0,
                     Event::CliChecked(Some(Build {
@@ -36,7 +40,7 @@ impl Demo {
                     })),
                 ),
             ],
-            world: Snapshot::default(),
+            world,
             developer_mode: false,
             syncs: 0,
             phone_copy: None,
@@ -85,7 +89,6 @@ impl Demo {
         if !self.world.installed {
             self.world.installed = true;
             self.world.starts_at_login = true;
-            self.world.updates_itself = true;
         }
     }
 
@@ -96,8 +99,8 @@ impl Demo {
 
     pub fn install_update(&mut self, now: f64) {
         self.updated = true;
-        self.at(now + 3.0, Event::UpdateFinished(Ok(())));
         self.at(now + 3.0, Event::Updated);
+        self.at(now + 3.0, Event::UpdateFinished(Ok(())));
     }
 
     fn daemon(&mut self) -> &mut Daemon {

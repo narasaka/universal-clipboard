@@ -92,7 +92,7 @@ pub fn run_past_exit(bin: &Path, args: &[&str]) -> Result<String, String> {
     finish(
         Command::new(bin)
             .args(args)
-            .stdout(Stdio::null())
+            .stdout(Stdio::piped())
             .process_group(0),
         args,
     )
@@ -223,6 +223,11 @@ mod tests {
         assert_eq!(found[0], Path::new("/opt/50% off/uclip"));
         assert_eq!(found[1], Path::new("/build/uclip"));
         assert_eq!(found[2], Path::new("/shims/uclip"));
+    }
+
+    #[test]
+    fn source_builds_are_still_marked_by_the_cli() {
+        assert!(include_str!("../../cmd/uclip/main.go").contains(BUILT_FROM_SOURCE));
     }
 
     #[test]

@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rune::Waker;
 
@@ -13,6 +13,7 @@ use crate::snapshot::Snapshot;
 use crate::update;
 
 const STATUS_INTERVAL: Duration = Duration::from_millis(1500);
+const CLOSING_LIMIT: Duration = Duration::from_secs(3);
 const RUNNING_IN_TERMINAL: &str =
     "UClip is still running in a terminal. Press Ctrl+C there to stop it";
 const MISSING_CLI_INTERVAL: Duration = Duration::from_secs(3);
@@ -45,6 +46,12 @@ impl Backend {
             Backend::Idle => {}
             Backend::Live(live) => live.run(args),
             Backend::Demo(demo) => demo.run(args, now),
+        }
+    }
+
+    pub fn finish(&mut self) {
+        if let Backend::Live(live) = std::mem::replace(self, Backend::Idle) {
+            live.finish();
         }
     }
 
@@ -153,6 +160,19 @@ impl Live {
                 });
             }
         }
+    }
+
+    fn finish(self) {
+        if self.bin.is_none() {
+            return;
+        }
+        drop(self.requests);
+        let deadline = Instant::now() + CLOSING_LIMIT;
+        while self
+            .reports
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .is_ok()
+        {}
     }
 
     fn in_background(&self, work: impl FnOnce(&Path) -> Vec<Event> + Send + 'static) {

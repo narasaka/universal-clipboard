@@ -74,6 +74,12 @@ fn onboarding(s: &State, p: &Palette, width: f32, height: f32) -> El {
             .absolute(12.0, (HEADER - 42.0) / 2.0)
             .on_press(State::back)
     });
+    let settings = (s.screen == Screen::Welcome).then(|| {
+        let (left, column) = home_column(width);
+        ui::gear(p, false)
+            .absolute(left + column - 34.0, (HEADER - 34.0) / 2.0)
+            .on_press(State::toggle_settings)
+    });
     el().size(width, height)
         .child(
             col()
@@ -91,6 +97,7 @@ fn onboarding(s: &State, p: &Palette, width: f32, height: f32) -> El {
                 .size(width, FOOTER),
         )
         .children(back)
+        .children(settings)
 }
 
 fn footer(s: &State, p: &Palette) -> El {
@@ -470,7 +477,7 @@ fn done(s: &State, p: &Palette) -> Vec<El> {
             .gap(10.0)
             .child(receive)
             .child(send_task(s, p, name))
-            .children(notice(s, p)),
+            .children(notice(p, s.notice.as_ref())),
     ]
 }
 
@@ -636,41 +643,40 @@ fn app(s: &State, p: &Palette, width: f32, height: f32) -> El {
     let running = s.snapshot.daemon.is_some();
     let settings_open = s.screen == Screen::Settings;
     let status = if running { "Sync on" } else { "Sync off" };
+    let sync = s.snapshot.is_set_up().then(|| {
+        row()
+            .items_center()
+            .gap(12.0)
+            .child(
+                text(status)
+                    .font(SMALL)
+                    .color(p.muted)
+                    .live_region(LiveRegion::Polite),
+            )
+            .child(
+                ui::toggle(p, "sync", "Clipboard sync", running)
+                    .on_press(move |s: &mut State| s.set_sync(!running)),
+            )
+    });
     let header = row()
         .absolute(left, 0.0)
         .size(column, HEADER)
         .items_center()
         .gap(12.0)
         .child(text("UClip").font(STRONG).color(p.ink).ml(42.0).grow(1.0))
-        .child(
-            text(status)
-                .font(SMALL)
-                .color(p.muted)
-                .live_region(LiveRegion::Polite),
-        )
-        .child(
-            ui::toggle(p, "sync", "Clipboard sync", running)
-                .on_press(move |s: &mut State| s.set_sync(!running)),
-        )
-        .child(ui::gear(p, "settings", "Settings", settings_open).on_press(
-            move |s: &mut State| {
-                s.go(if settings_open {
-                    Screen::Home
-                } else {
-                    Screen::Settings
-                })
-            },
-        ));
-    let (key, blocks) = if settings_open {
-        ("settings-page", settings_blocks(s, p))
+        .children(sync)
+        .child(ui::gear(p, settings_open).on_press(State::toggle_settings));
+    let (key, blocks, problem) = if settings_open {
+        let problem = s.notice.as_ref().or(s.update_problem.as_ref());
+        ("settings-page", settings_blocks(s, p), problem)
     } else {
-        ("home-page", home_blocks(s, p))
+        ("home-page", home_blocks(s, p), s.notice.as_ref())
     };
     let page = col().w(column).gap(14.0).py(28.0).children(
         blocks
             .into_iter()
-            .chain(s.updated.then(|| restart(p)))
-            .chain(notice(s, p))
+            .chain(s.can_restart().then(|| restart(p)))
+            .chain(notice(p, problem))
             .enumerate()
             .map(|(index, block)| rise(block, index)),
     );
@@ -688,8 +694,8 @@ fn app(s: &State, p: &Palette, width: f32, height: f32) -> El {
         )
 }
 
-fn notice(s: &State, p: &Palette) -> Option<El> {
-    s.notice.as_ref().map(|notice| {
+fn notice(p: &Palette, message: Option<&String>) -> Option<El> {
+    message.map(|notice| {
         small(p, notice)
             .key("notice")
             .color(p.danger)
@@ -786,7 +792,10 @@ fn settings_blocks(s: &State, p: &Palette) -> Vec<El> {
             p,
             "start",
             "Start sync when you log in",
-            "Sync runs in the background, even when this window is closed.",
+            small(
+                p,
+                "Sync runs in the background, even when this window is closed.",
+            ),
             Some(
                 ui::toggle(p, "toggle", "Start sync when you log in", at_login)
                     .on_press(move |s: &mut State| s.set_start_at_login(!at_login)),
@@ -798,7 +807,7 @@ fn settings_blocks(s: &State, p: &Palette) -> Vec<El> {
             p,
             "updates",
             "Install updates automatically",
-            "UClip checks for a new version every day.",
+            small(p, "Check for a new version every day and install it."),
             Some(
                 ui::toggle(p, "toggle", "Install updates automatically", automatic)
                     .on_press(move |s: &mut State| s.set_automatic_updates(!automatic)),
@@ -809,7 +818,7 @@ fn settings_blocks(s: &State, p: &Palette) -> Vec<El> {
     vec![title, device_list(p, rows)]
 }
 
-fn setting_row(p: &Palette, key: &str, title: &str, detail: &str, control: Option<El>) -> El {
+fn setting_row(p: &Palette, key: &str, title: &str, detail: El, control: Option<El>) -> El {
     row()
         .key(key)
         .w_full()
@@ -824,7 +833,7 @@ fn setting_row(p: &Palette, key: &str, title: &str, detail: &str, control: Optio
                 .min_w(0.0)
                 .gap(1.0)
                 .child(text(title).font(STRONG).color(p.ink).wrap())
-                .child(small(p, detail).live_region(LiveRegion::Polite)),
+                .child(detail),
         )
         .children(control)
 }
@@ -832,7 +841,7 @@ fn setting_row(p: &Palette, key: &str, title: &str, detail: &str, control: Optio
 fn version_row(s: &State, p: &Palette) -> El {
     let title = format!("UClip {}", s.version());
     let action = |key: &str, label: &str| ui::secondary(p, key, label).h(34.0).px(14.0);
-    let (detail, control) = if s.updated {
+    let (detail, control) = if s.can_restart() {
         ("A newer version is installed.".to_owned(), None)
     } else if !s.packaged() {
         ("Built from source.".to_owned(), None)
@@ -860,5 +869,6 @@ fn version_row(s: &State, p: &Palette) -> El {
             ),
         }
     };
-    setting_row(p, "version", &title, &detail, control)
+    let detail = small(p, &detail).live_region(LiveRegion::Polite);
+    setting_row(p, "version", &title, detail, control)
 }

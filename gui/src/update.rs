@@ -55,7 +55,8 @@ fn newer_version(output: &str) -> Result<Option<String>, String> {
 
 fn plain(error: String) -> String {
     if OFFLINE.iter().any(|sign| error.contains(sign)) {
-        "Could not reach the UClip releases. Check your internet connection and try again".into()
+        "Could not reach UClip's download server. Check your internet connection and try again"
+            .into()
     } else {
         error
     }

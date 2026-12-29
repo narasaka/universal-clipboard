@@ -52,6 +52,7 @@ pub struct State {
     pub notice: Option<String>,
     pub updated: bool,
     pub update: Update,
+    pub update_problem: Option<String>,
     pub build: Option<Build>,
     pub copied_until: f64,
     pub now: f64,
@@ -78,6 +79,7 @@ impl State {
             notice: None,
             updated: false,
             update: Update::Unchecked,
+            update_problem: None,
             build: None,
             copied_until: 0.0,
             now: 0.0,
@@ -146,13 +148,10 @@ impl State {
             Event::SetupLine { .. } | Event::SetupFinished { .. } => {}
             Event::Copied => self.greeted = true,
             Event::Updated => self.updated = true,
-            Event::UpdateChecked(Ok(newer)) => {
-                self.update = newer.map_or(Update::Current, Update::Available);
-            }
-            Event::UpdateChecked(Err(error)) => {
-                self.update = Update::Unchecked;
-                self.notice = Some(pairing::explain(&error, self.distro).message);
-            }
+            Event::UpdateChecked(result) => match result {
+                Ok(newer) => self.update = newer.map_or(Update::Current, Update::Available),
+                Err(error) => self.fail_update(Update::Unchecked, &error),
+            },
             Event::UpdateFinished(result) => self.finish_update(result),
             Event::ActionFailed(error) => {
                 self.notice = Some(pairing::explain(&error, self.distro).message);
@@ -200,15 +199,19 @@ impl State {
         match result {
             Ok(()) => {
                 self.update = Update::Current;
-                if let Some(build) = &mut self.build {
+                if let Some(build) = &mut self.build
+                    && !self.updated
+                {
                     build.version = version;
                 }
             }
-            Err(error) => {
-                self.update = Update::Available(version);
-                self.notice = Some(pairing::explain(&error, self.distro).message);
-            }
+            Err(error) => self.fail_update(Update::Available(version), &error),
         }
+    }
+
+    fn fail_update(&mut self, retry: Update, error: &str) {
+        self.update = retry;
+        self.update_problem = Some(pairing::explain(error, self.distro).message);
     }
 
     fn last_sync(&self) -> String {
@@ -245,9 +248,10 @@ impl State {
 
     pub fn back(&mut self) {
         match self.screen {
-            Screen::Settings => self.go(Screen::Home),
-            Screen::Devices if self.snapshot.is_set_up() => self.go(Screen::Home),
-            Screen::Devices => self.go(Screen::Welcome),
+            Screen::Settings | Screen::Devices if self.snapshot.is_set_up() => {
+                self.go(Screen::Home)
+            }
+            Screen::Settings | Screen::Devices => self.go(Screen::Welcome),
             Screen::Connection => self.go(Screen::Devices),
             Screen::Guide(0) if self.device == Device::Computer => self.go(Screen::Devices),
             Screen::Guide(0) => self.go(Screen::Connection),
@@ -330,6 +334,14 @@ impl State {
             .run(&[if on { "start" } else { "stop" }, flag], self.now);
     }
 
+    pub fn toggle_settings(&mut self) {
+        if self.screen == Screen::Settings {
+            self.back();
+        } else {
+            self.go(Screen::Settings);
+        }
+    }
+
     pub fn set_start_at_login(&mut self, on: bool) {
         self.notice = None;
         self.snapshot.starts_at_login = on;
@@ -345,7 +357,10 @@ impl State {
     }
 
     pub fn check_for_update(&mut self) {
-        self.notice = None;
+        if matches!(self.update, Update::Checking | Update::Installing(_)) {
+            return;
+        }
+        self.update_problem = None;
         self.update = Update::Checking;
         self.backend.check_for_update(self.now);
     }
@@ -354,9 +369,18 @@ impl State {
         let Update::Available(version) = &self.update else {
             return;
         };
-        self.notice = None;
+        self.update_problem = None;
         self.update = Update::Installing(version.clone());
         self.backend.install_update(self.now);
+    }
+
+    pub fn can_restart(&self) -> bool {
+        self.updated && !matches!(self.update, Update::Installing(_))
+    }
+
+    pub fn close(&mut self) {
+        self.cancel_setup();
+        self.backend.finish();
     }
 
     pub fn version(&self) -> &str {
@@ -443,7 +467,8 @@ mod tests {
         while state.now < 20.0 {
             state.tick(state.now + 0.1);
         }
-        assert_eq!(state.snapshot, Snapshot::default());
+        assert!(!state.snapshot.is_set_up());
+        assert_eq!(state.snapshot.android, None);
     }
 
     #[test]
@@ -502,6 +527,18 @@ mod tests {
             state.tick(state.now + 0.1);
         }
         assert!(state.snapshot.daemon.is_none());
+    }
+
+    #[test]
+    fn pressing_check_twice_does_not_interrupt_the_install() {
+        let mut state = State::new(Backend::Demo(Demo::already_paired()));
+        state.check_for_update();
+        state.tick(1.0);
+        state.check_for_update();
+        state.tick(1.5);
+        state.install_update();
+        state.tick(3.0);
+        assert!(matches!(state.update, Update::Installing(_)));
     }
 
     #[test]

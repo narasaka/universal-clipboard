@@ -10,12 +10,12 @@ import (
 	"github.com/urfave/cli/v3"
 )
 
-func unitFileState(unit string) string {
+func unitFileState(unit string) (string, error) {
 	out, err := exec.Command("systemctl", "--user", "show", "--property=UnitFileState", "--value", unit).Output()
 	if err != nil {
-		return ""
+		return "", fmt.Errorf("check %s: %w", unit, err)
 	}
-	return strings.TrimSpace(string(out))
+	return strings.TrimSpace(string(out)), nil
 }
 
 func runAutostart(_ context.Context, c *cli.Command) error {
@@ -23,7 +23,9 @@ func runAutostart(_ context.Context, c *cli.Command) error {
 	if c.NArg() > 1 || (c.NArg() == 1 && choice != "on" && choice != "off") {
 		return errors.New("usage: uclip autostart [on|off]")
 	}
-	if err := checkService(); err != nil {
+	if err := checkService(); errors.Is(err, errNoService) {
+		return fmt.Errorf("%w. Run uclip setup first", err)
+	} else if err != nil {
 		return err
 	}
 	switch choice {
@@ -37,9 +39,13 @@ func runAutostart(_ context.Context, c *cli.Command) error {
 			return err
 		}
 		fmt.Println(successTitle("Sync no longer starts when you log in."))
-		fmt.Println("  Start it with uclip start.")
+		fmt.Println("  After you log in, start it with uclip start.")
 	default:
-		if unitFileState("uclip.service") == "enabled" {
+		state, err := unitFileState("uclip.service")
+		if err != nil {
+			return err
+		}
+		if state == "enabled" {
 			fmt.Println("Sync starts when you log in.")
 		} else {
 			fmt.Println("Sync does not start when you log in.")

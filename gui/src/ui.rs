@@ -82,11 +82,12 @@ pub fn quiet(p: &Palette, key: &str, label: &str) -> El {
         .focus_ring(2.0, 3.0, p.blue)
 }
 
-pub fn gear(p: &Palette, key: &str, label: &str, on: bool) -> El {
+pub fn gear(p: &Palette, on: bool) -> El {
     let ink = if on { p.ink } else { p.muted };
-    el().key(key)
+    el().key("settings")
         .role("button")
-        .label(label)
+        .label("Settings")
+        .checked(on)
         .focusable(true)
         .cursor(Cursor::Pointer)
         .size(34.0, 34.0)

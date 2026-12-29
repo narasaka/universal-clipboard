@@ -228,14 +228,6 @@ func installUnit(name, content string, explicitIPhone bool) error {
 	if err != nil {
 		return err
 	}
-	file := name + ".service"
-	path := filepath.Join(dir, "systemd", "user", file)
-	_, err = os.Lstat(path)
-	firstTime := os.IsNotExist(err)
-	keepDisabled := name == "uclip" && !firstTime && unitFileState(file) == "disabled"
-	if err := installFile(path, []byte(content)); err != nil {
-		return err
-	}
 	enable := "enable"
 	if name == "uclip" {
 		// Replace the old default.target link. Xfce uses XDG autostart
@@ -245,6 +237,21 @@ func installUnit(name, content string, explicitIPhone bool) error {
 		if err := installFile(filepath.Join(dir, "autostart", "uclip-session.desktop"), []byte(sessionAutostart)); err != nil {
 			return err
 		}
+	}
+	file := name + ".service"
+	path := filepath.Join(dir, "systemd", "user", file)
+	_, err = os.Lstat(path)
+	firstTime := os.IsNotExist(err)
+	keepDisabled := false
+	if name == "uclip" && !firstTime {
+		state, err := unitFileState(file)
+		if err != nil {
+			return err
+		}
+		keepDisabled = state == "disabled"
+	}
+	if err := installFile(path, []byte(content)); err != nil {
+		return err
 	}
 	err = runCommand("systemctl", "--user", "daemon-reload")
 	if err == nil && !keepDisabled {
