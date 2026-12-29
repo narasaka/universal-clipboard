@@ -360,6 +360,7 @@ impl State {
         if matches!(self.update, Update::Checking | Update::Installing(_)) {
             return;
         }
+        self.notice = None;
         self.update_problem = None;
         self.update = Update::Checking;
         self.backend.check_for_update(self.now);
@@ -369,6 +370,7 @@ impl State {
         let Update::Available(version) = &self.update else {
             return;
         };
+        self.notice = None;
         self.update_problem = None;
         self.update = Update::Installing(version.clone());
         self.backend.install_update(self.now);

@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
 	"github.com/urfave/cli/v3"
@@ -16,6 +19,18 @@ func unitFileState(unit string) (string, error) {
 		return "", fmt.Errorf("check %s: %w", unit, err)
 	}
 	return strings.TrimSpace(string(out)), nil
+}
+
+func restoreSessionEntry() error {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return err
+	}
+	entry := filepath.Join(dir, "autostart", "uclip-session.desktop")
+	if _, err := os.Lstat(entry); !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return installFile(entry, []byte(sessionAutostart))
 }
 
 func runAutostart(_ context.Context, c *cli.Command) error {
@@ -30,6 +45,9 @@ func runAutostart(_ context.Context, c *cli.Command) error {
 	}
 	switch choice {
 	case "on":
+		if err := restoreSessionEntry(); err != nil {
+			return err
+		}
 		if err := runCommand("systemctl", "--user", "enable", "--quiet", "uclip.service"); err != nil {
 			return err
 		}

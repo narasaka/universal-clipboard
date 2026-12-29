@@ -58,6 +58,33 @@ func TestSetupKeepsAutostartOff(t *testing.T) {
 	}
 }
 
+func TestAutostartOnRestoresAMissingSessionEntry(t *testing.T) {
+	home := systemctlHome(t)
+	if err := runCLI("setup"); err != nil {
+		t.Fatal(err)
+	}
+	entry := filepath.Join(home, "config", "autostart", "uclip-session.desktop")
+	if err := os.Remove(entry); err != nil {
+		t.Fatal(err)
+	}
+	if err := runCLI("autostart", "on"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(entry); err != nil || string(got) != sessionAutostart {
+		t.Fatalf("desktops without graphical-session.target cannot start sync at login: %q (%v)", got, err)
+	}
+	const custom = "[Desktop Entry]\nHidden=true\n"
+	if err := os.WriteFile(entry, []byte(custom), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := runCLI("autostart", "on"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(entry); err != nil || string(got) != custom {
+		t.Fatalf("autostart replaced a customized entry: %q (%v)", got, err)
+	}
+}
+
 func TestSetupEnablesAutostartAfterAFailedFirstRun(t *testing.T) {
 	home := systemctlHome(t)
 	blocked := filepath.Join(home, "config", "autostart")

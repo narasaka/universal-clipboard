@@ -252,8 +252,8 @@ func installUnit(name, content string, explicitIPhone bool) error {
 		}
 		keepDisabled = state == "disabled"
 	}
-	_, finishInstall := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer finishInstall()
+	_, releaseSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer releaseSignals()
 	if err := installFile(path, []byte(content)); err != nil {
 		return err
 	}

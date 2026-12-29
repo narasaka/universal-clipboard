@@ -174,7 +174,10 @@ impl Live {
             let left = deadline.saturating_duration_since(Instant::now());
             match self.reports.recv_timeout(left) {
                 Ok(Report::Ran) => self.pending -= 1,
-                Ok(_) => {}
+                Ok(Report::Event(event)) => {
+                    let _ = self.sender.send(event);
+                }
+                Ok(Report::Ready(..)) => {}
                 Err(_) => return,
             }
         }
@@ -245,34 +248,33 @@ fn worker(report: Sender<Report>, requests: Receiver<Request>, wake: Waker) {
                 return;
             }
         }
-        let acted = match requests.recv_timeout(STATUS_INTERVAL) {
-            Ok(Request::Run(args)) => {
-                let args: Vec<&str> = args.iter().map(String::as_str).collect();
-                let mut result = cli::run(&bin, &args).map(|_| ());
-                if !send(Report::Ran) {
-                    return;
-                }
-                if result.is_ok()
-                    && args == ["stop"]
-                    && Snapshot::collect(&bin, &last).daemon.is_some()
-                {
-                    result = Err(RUNNING_IN_TERMINAL.into());
-                }
-                let outcome = match result {
-                    Err(error) => Some(Event::ActionFailed(error)),
-                    Ok(()) if args[0] == "copy" => Some(Event::Copied),
-                    Ok(()) => None,
-                };
-                if let Some(event) = outcome
-                    && !send(Report::Event(event))
-                {
-                    return;
-                }
-                true
+        let mut next = requests.recv_timeout(STATUS_INTERVAL);
+        let acted = next.is_ok();
+        while let Ok(Request::Run(args)) = next {
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            let mut result = cli::run(&bin, &args).map(|_| ());
+            if !send(Report::Ran) {
+                return;
             }
-            Err(RecvTimeoutError::Timeout) => false,
-            Err(RecvTimeoutError::Disconnected) => return,
-        };
+            if result.is_ok() && args == ["stop"] && Snapshot::collect(&bin, &last).daemon.is_some()
+            {
+                result = Err(RUNNING_IN_TERMINAL.into());
+            }
+            let outcome = match result {
+                Err(error) => Some(Event::ActionFailed(error)),
+                Ok(()) if args[0] == "copy" => Some(Event::Copied),
+                Ok(()) => None,
+            };
+            if let Some(event) = outcome
+                && !send(Report::Event(event))
+            {
+                return;
+            }
+            next = requests.recv_timeout(Duration::ZERO);
+        }
+        if next.is_err_and(|error| error == RecvTimeoutError::Disconnected) {
+            return;
+        }
         let snapshot = Snapshot::collect(&bin, &last);
         if (acted || snapshot != last) && !send(Report::Event(Event::Snapshot(snapshot.clone()))) {
             return;
