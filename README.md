@@ -34,9 +34,11 @@ systemctl --user stop uclip-upgrade.service
 systemctl --user disable --now uclip.service
 rm -f ~/.local/bin/uclip ~/.local/bin/uclip-gui ~/.local/share/applications/uclip-gui.desktop ~/.local/share/icons/hicolor/scalable/apps/uclip-gui.svg
 rm -f ~/.config/systemd/user/uclip.service ~/.config/systemd/user/uclip-upgrade.* ~/.config/autostart/uclip-session.desktop
+systemctl --user daemon-reload
+sudo rm -f /etc/udev/rules.d/70-uclip-android.rules
 ```
 
-If you set up a relay, disable and delete `uclip-relay.service` the same way. Your settings and pairings stay in `~/.config/uclip` until you delete that folder.
+If you have `uclip-relay.service` or an older `uclip-iphone.service`, disable and delete it the same way. Your settings and pairings stay in `~/.config/uclip` until you delete that folder.
 
 See the [Ubuntu and Fedora guide](docs/ubuntu-fedora.md) for GNOME/Wayland notes and firewall configuration.
 

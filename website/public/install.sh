@@ -110,7 +110,7 @@ run_this_copy() {
   command="ExecStart=:\"$bin/uclip\" "
   if ! grep -qF "$command" "$unit"; then
     sed "s|^ExecStart=:\"[^\"]*/uclip\" |$command|" "$unit" >"$stage/unit"
-    if ! grep -qF "$command" "$stage/unit"; then
+    if [ -L "$unit" ] || ! grep -qF "$command" "$stage/unit"; then
       say "$unit runs another copy of UClip. Point it at $bin/uclip to keep it up to date."
       return
     fi

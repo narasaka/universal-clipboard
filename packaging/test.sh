@@ -60,7 +60,11 @@ mkdir -p "$work/unpacked" "$work/www/latest"
 tar -xzf "$package" -C "$work/unpacked"
 mv "$work/unpacked/uclip-gui" "$work/real-app"
 packaged=$(basename "$package" "-linux-$arch.tar.gz")
-"$work/unpacked/uclip" version | grep -qF "uclip ${packaged#uclip-} " || fail "the packaged uclip does not report ${packaged#uclip-}"
+packaged=${packaged#uclip-}
+"$work/unpacked/uclip" version | grep -qF "uclip $packaged " || fail "the packaged uclip does not report $packaged"
+if HTTPS_PROXY=http://127.0.0.1:1 "$work/unpacked/uclip" upgrade --automatic 2>/dev/null; then
+  fail "the packaged uclip does not upgrade from releases"
+fi
 openssl genpkey -algorithm ed25519 -out "$work/key.pem"
 openssl genpkey -algorithm ed25519 -out "$work/other-key.pem"
 signing_key=$(openssl pkey -in "$work/key.pem" -pubout | sed '1d;$d')
@@ -91,7 +95,7 @@ $engine exec "$container" sh -c '
   echo "tester ALL=(ALL) NOPASSWD:ALL" >/etc/sudoers.d/tester' >/dev/null 2>&1
 
 $engine cp "$work/real-app" "$container:/tmp/uclip-gui"
-as_user '/tmp/uclip-gui --version' || fail "the packaged app does not start"
+as_user '/tmp/uclip-gui --version' | grep -qxF "uclip-gui $packaged" || fail "the packaged app does not start and report $packaged"
 
 publish v9.0.2
 if as_user "curl -fsS $url/install.sh | sh"; then fail "installed a release signed by another key"; fi

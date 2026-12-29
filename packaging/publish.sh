@@ -14,11 +14,12 @@ fail() {
 [ -f "$key" ] || fail "no signing key at $key. Set UCLIP_SIGNING_KEY to its path"
 key=$(realpath "$key")
 cd "$(dirname "$0")/.."
-trusted=$(sed -n 's/^signing_key=//p' website/public/install.sh)
-[ "$(openssl pkey -in "$key" -pubout | sed '1d;$d')" = "$trusted" ] || fail "$key is not the key UClip trusts"
 
 git fetch --quiet origin main "refs/tags/$tag:refs/tags/$tag"
 commit=$(git rev-parse "$tag^{commit}")
+trusted=$(git show "$commit:website/public/install.sh" | sed -n 's/^signing_key=//p')
+[ -n "$trusted" ] && [ "$(openssl pkey -in "$key" -pubout | sed '1d;$d')" = "$trusted" ] ||
+  fail "$key is not the key UClip trusts"
 base=$(git merge-base origin/main "$commit") || fail "$tag is not based on main"
 version_file=internal/sync/version.go
 git diff --quiet "$base" "$commit" -- . ":!$version_file" &&

@@ -57,10 +57,7 @@ func runAutoUpgrade(_ context.Context, c *cli.Command) error {
 	case c.NArg() == 1 && choice == "on":
 		return enableAutoUpgrade()
 	case c.NArg() == 1 && choice == "off":
-		if err := runCommand("systemctl", "--user", "disable", "--now", "--quiet", upgradeTimer); err != nil {
-			return err
-		}
-		if err := runCommand("systemctl", "--user", "stop", "uclip-upgrade.service"); err != nil {
+		if err := disableAutoUpgrade(); err != nil {
 			return err
 		}
 		fmt.Println(successTitle("Automatic upgrades are off."))
@@ -68,6 +65,20 @@ func runAutoUpgrade(_ context.Context, c *cli.Command) error {
 		return nil
 	}
 	return errors.New("usage: uclip auto-upgrade [on|off]")
+}
+
+func disableAutoUpgrade() error {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return err
+	}
+	if _, err := os.Stat(filepath.Join(dir, "systemd", "user", upgradeTimer)); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err := runCommand("systemctl", "--user", "disable", "--now", "--quiet", upgradeTimer); err != nil {
+		return err
+	}
+	return runCommand("systemctl", "--user", "stop", "uclip-upgrade.service")
 }
 
 func enableAutoUpgrade() error {
