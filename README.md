@@ -30,6 +30,7 @@ To remove UClip:
 
 ```bash
 systemctl --user disable --now uclip.service uclip-upgrade.timer
+systemctl --user stop uclip-upgrade.service
 rm -f ~/.local/bin/uclip ~/.local/bin/uclip-gui ~/.local/share/applications/uclip-gui.desktop
 rm -f ~/.config/systemd/user/uclip.service ~/.config/systemd/user/uclip-upgrade.* ~/.config/autostart/uclip-session.desktop
 ```

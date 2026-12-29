@@ -60,6 +60,9 @@ func runAutoUpgrade(_ context.Context, c *cli.Command) error {
 		if err := runCommand("systemctl", "--user", "disable", "--now", "--quiet", upgradeTimer); err != nil {
 			return err
 		}
+		if err := runCommand("systemctl", "--user", "stop", "uclip-upgrade.service"); err != nil {
+			return err
+		}
 		fmt.Println(successTitle("Automatic upgrades are off."))
 		fmt.Println("  Upgrade with uclip upgrade.")
 		return nil

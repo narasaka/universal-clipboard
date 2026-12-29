@@ -15,7 +15,7 @@ fn replacement(running: &Path) -> Option<PathBuf> {
 
 pub fn restart() -> Result<(), String> {
     let Some(app) = installed() else {
-        return Ok(());
+        return Err("The new version is missing. Run the UClip installer again".into());
     };
     let error = Command::new(app).args(env::args_os().skip(1)).exec();
     Err(format!(
