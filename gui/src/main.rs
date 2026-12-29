@@ -11,6 +11,7 @@ mod snapshot;
 mod state;
 mod theme;
 mod ui;
+mod update;
 
 use std::env;
 
@@ -23,6 +24,10 @@ use state::{Screen, State};
 use theme::{Palette, TRAVEL};
 
 const APP_ID: &str = "uclip-gui";
+const VERSION: &str = match option_env!("UCLIP_VERSION") {
+    Some(version) => version,
+    None => "(built from source)",
+};
 const DEMO_FLAG: &str = "--demo";
 const LOGO: f32 = 60.0;
 const LOGO_SMALL: f32 = 30.0;
@@ -106,6 +111,9 @@ const SCENES: &[Scene] = &[
         *s = State::new(Backend::Demo(Demo::already_paired()));
         s.set_sync(false);
     }),
+    ("updated", |s| {
+        *s = State::new(Backend::Demo(Demo::updated()))
+    }),
     ("missing-cli", |s| {
         *s = State::new(Backend::Demo(Demo::without_cli()))
     }),
@@ -156,6 +164,10 @@ const SCENES: &[Scene] = &[
 ];
 
 fn main() {
+    if env::args().nth(1).is_some_and(|arg| arg == "--version") {
+        println!("uclip-gui {VERSION}");
+        return;
+    }
     let (demo, args): (Vec<String>, Vec<String>) =
         env::args().skip(1).partition(|arg| arg == DEMO_FLAG);
     let demo = !demo.is_empty();

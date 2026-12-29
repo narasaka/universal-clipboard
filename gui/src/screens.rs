@@ -681,6 +681,34 @@ fn notice(s: &State, p: &Palette) -> Option<El> {
     })
 }
 
+fn restart(p: &Palette) -> El {
+    row()
+        .key("restart")
+        .w_full()
+        .items_center()
+        .gap(12.0)
+        .px(16.0)
+        .py(12.0)
+        .radius(14.0)
+        .fill(p.panel)
+        .border(1.0, p.rule)
+        .child(
+            text("UClip updated itself. Restart the app to use the new version.")
+                .font(SMALL)
+                .color(p.ink)
+                .wrap()
+                .grow(1.0)
+                .min_w(0.0)
+                .live_region(LiveRegion::Polite),
+        )
+        .child(
+            ui::secondary(p, "restart-app", "Restart")
+                .h(34.0)
+                .px(14.0)
+                .on_press(State::restart),
+        )
+}
+
 fn home_blocks(s: &State, p: &Palette) -> Vec<El> {
     let title = row()
         .w_full()
@@ -720,6 +748,7 @@ fn home_blocks(s: &State, p: &Palette) -> Vec<El> {
         },
     };
     let mut blocks = vec![title, devices, small(p, &summary)];
+    blocks.extend(s.updated.then(|| restart(p)));
     blocks.extend(notice(s, p));
     blocks
 }

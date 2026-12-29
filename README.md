@@ -12,18 +12,43 @@ Other phone clipboard tools require a companion app or a custom keyboard. UClip 
 
 ## Install
 
-UClip requires Go 1.26 or newer. Install the prerequisites for your platform first:
+### Linux
+
+```bash
+curl -fsSL https://www.aurumsquared.com/uclip/install.sh | sh
+```
+
+Open **UClip** from your app launcher. The app walks you through setup, tests the first copy with your phone, and then shows your devices. To use the terminal instead, continue with [Setup](#setup). Both run the same `uclip` commands, so you can switch at any time. To preview setup without changing anything, run `uclip-gui --demo`.
+
+The installer needs an x86_64 or arm64 computer with glibc 2.35 or newer, such as Ubuntu 22.04, Debian 12, Fedora or Arch, and a graphical session with systemd user services. It puts `uclip` and `uclip-gui` in `~/.local/bin`. It asks for your password once if it needs to install `usbmuxd` for iPhone or allow USB access for Android.
+
+UClip then checks for a new release every day, verifies its signature, installs it and restarts sync if it was running. Paused sync stays paused. Run `uclip upgrade` to upgrade right away, or `uclip auto-upgrade off` to turn off the daily check.
+
+If you installed UClip with Go or `make install`, run the same command to switch. Your settings and phone pairings stay in place.
+
+To remove UClip:
+
+```bash
+systemctl --user disable --now uclip.service uclip-upgrade.timer
+rm -f ~/.local/bin/uclip ~/.local/bin/uclip-gui ~/.local/share/applications/uclip-gui.desktop
+rm -f ~/.config/systemd/user/uclip.service ~/.config/systemd/user/uclip-upgrade.* ~/.config/autostart/uclip-session.desktop
+```
+
+Your settings and pairings stay in `~/.config/uclip` until you delete that folder.
+
+See the [Ubuntu and Fedora guide](docs/ubuntu-fedora.md) for GNOME/Wayland notes and firewall configuration.
+
+### macOS, Windows and other Linux systems
+
+These use Go 1.26 or newer. Install the prerequisites for your platform first:
 
 | Platform | Requirements |
 | --- | --- |
-| Linux and iPhone | `usbmuxd` and a graphical session with systemd user services. On Arch Linux or Omarchy, run `sudo pacman -S --needed go usbmuxd`. |
-| Linux and Android | USB device permissions and Android 10 or newer. On Arch Linux or Omarchy, run `sudo pacman -S --needed go android-udev`. |
 | macOS | Xcode Command Line Tools. |
 | Windows | Windows 10 version 1809 or newer. Install Go with `winget install GoLang.Go`. |
 | Windows and iPhone | The Apple Devices app from the Microsoft Store, which provides `usbmuxd`. |
 | Windows and Android | Android 10 or newer. Windows loads its WinUSB driver for most phones. If setup finds no phone, install the Google USB Driver or your phone maker's driver. |
-
-Using Ubuntu or Fedora? See the [Ubuntu and Fedora guide](docs/ubuntu-fedora.md) for `apt`/`dnf` prerequisites, Go toolchain setup, Android udev rules, GNOME/Wayland notes, and firewall configuration.
+| Linux | `usbmuxd` for iPhone and [USB access](docs/ubuntu-fedora.md#android) for Android. |
 
 In PowerShell, install UClip and add Go's binary directory to the current session.
 
@@ -41,7 +66,9 @@ go install github.com/narasaka/universal-clipboard/cmd/uclip@latest
 export PATH="$HOME/go/bin:$PATH"
 ```
 
-To build from source, install Go, Git and Make first. On Arch or Omarchy, use `sudo pacman -S --needed go git make`. In a desktop terminal, run the following commands.
+### Build from source
+
+Install Go, Git and Make first. On Arch or Omarchy, use `sudo pacman -S --needed go git make`. In a desktop terminal, run the following commands.
 
 ```bash
 git clone https://github.com/narasaka/universal-clipboard.git
@@ -51,23 +78,9 @@ export PATH="$HOME/.local/bin:$PATH"
 uclip status
 ```
 
-`make install` runs setup automatically. Pass `SETUP_FLAGS="--iphone --wifi"` or `SETUP_FLAGS="--android --wifi"` to include phone setup.
+`make install` runs setup automatically. Pass `SETUP_FLAGS="--iphone --wifi"` or `SETUP_FLAGS="--android --wifi"` to include phone setup. To build the Linux app as well, install [Rust](https://rustup.rs) and run `make install-gui`. Source builds don't upgrade themselves.
 
-If new terminals don't find `uclip`, add the source install's `export PATH="$HOME/.local/bin:$PATH"` line to `~/.bashrc` for Bash or `~/.zshrc` for Zsh. Use your custom `BINDIR` in place of `~/.local/bin` if you set one.
-
-### Linux app
-
-On Linux, you can set up and manage UClip in a window instead of a terminal. The app walks you through setup, tests the first copy with your phone, and then shows your devices. It runs the same `uclip` commands, so you can switch between the two at any time.
-
-The app is an early preview that builds from source. Install [Rust](https://rustup.rs) alongside Go, Git and Make, then run:
-
-```bash
-git clone https://github.com/narasaka/universal-clipboard.git
-cd universal-clipboard
-make install-gui
-```
-
-Open **UClip** from your app launcher, or run `uclip-gui`. To preview the setup without changing anything on your computer, run `uclip-gui --demo`.
+If new terminals don't find `uclip`, add the `export PATH` line to `~/.bashrc` for Bash or `~/.zshrc` for Zsh. Use your custom `BINDIR` in place of `~/.local/bin` if you set one.
 
 ## Setup
 
@@ -122,7 +135,7 @@ Setup installs and starts a systemd user service on Linux, a LaunchAgent on macO
 
 On Windows, if setup stops after registering the login task, run `uclip stop` and repeat `uclip setup` from the intended installation and profile. If an interrupted upgrade leaves `uclip.exe` missing, repeat the PowerShell install above and run `uclip setup` again. This works even when the old executable is unavailable.
 
-On Linux, run initial setup in your desktop session. For updates, run `uclip upgrade`. UClip automatically updates older desktop services that saved display settings at login. Your configuration and phone pairings stay in place. See [Linux upgrade details](docs/ubuntu-fedora.md#session-startup) if the old updater asks you to run setup again.
+On Linux, run initial setup in your desktop session. After an upgrade, UClip automatically updates older desktop services that saved display settings at login. Your configuration and phone pairings stay in place. See [Linux upgrade details](docs/ubuntu-fedora.md#session-startup) if the old updater asks you to run setup again.
 
 If setup says it left an inactive `uclip-iphone.service` in place, run `uclip setup --iphone --reuse` to move iPhone sync into the desktop service. Add `--wifi` if you use Wi-Fi sync.
 
@@ -148,6 +161,7 @@ Set `mode` to `"relay"` for relay-only sync, or `"hybrid"` to keep Tailscale dis
 | `uclip start` | Resume the background service. Add `--iphone` or `--android` to enable one phone. |
 | `uclip stop` | Stop the background service. Add `--iphone` or `--android` to pause one phone across logins. |
 | `uclip upgrade` | Install the latest stable release. Add `--check` to check without installing. |
+| `uclip auto-upgrade` | Show whether the daily upgrade is on. Add `on` or `off` to change it. Needs the Linux installer. |
 | `uclip up` | Run sync in the foreground. Add `--images --files` to enable experimental desktop media sync. |
 | `uclip copy "hello"` | Write text to the local clipboard. |
 | `uclip paste` | Print the local clipboard. |
@@ -160,7 +174,7 @@ On Linux, follow live logs with `journalctl --user -u uclip -f` and check servic
 ## Troubleshooting
 
 - **Linux setup fails or sync is off after login.** If `uclip doctor` works in a terminal but the service cannot reach the display or never starts, check the [session startup instructions](docs/ubuntu-fedora.md#session-startup). These also apply to Arch and custom window managers.
-- **Command not found.** Add `~/go/bin` to your `PATH` when installing with `go install`, or add `~/.local/bin` or your `BINDIR` when installing with `make install`. If you use mise shims, run `mise reshim`.
+- **Command not found.** Add `~/.local/bin` to your `PATH` when you use the Linux installer or `make install`, or add `~/go/bin` when you use `go install`. If you use mise shims, run `mise reshim`.
 - **Waiting for a paired phone.** Unlock the phone and check the USB data cable and USB permissions. For Wi-Fi, keep both devices on the same network. iPhone Wi-Fi requires Bonjour discovery. Android Wi-Fi requires running `uclip stop`, reconnecting USB, and rerunning `uclip setup --android --wifi` after a phone reboot.
 - **Missed copy.** Phone sync transfers new plain text only, and does not sync text copied while the phone is disconnected. On Android, phone sync transfers text up to 256 KiB and skips items that Android apps mark sensitive.
 - **Missing iPhone pasteboard service.** UClip downloads and mounts a verified Developer Disk Image on first run, which requires internet access.
@@ -169,9 +183,10 @@ On Linux, follow live logs with `journalctl --user -u uclip -f` and check servic
 ## Development
 
 - `make build` compiles `dist/uclip`, or `dist/uclip.exe` on Windows.
-- `make build-all` cross-compiles Linux, macOS, and Windows binaries for amd64 and arm64 into `dist/`, such as `dist/uclip-windows-arm64.exe`. Releases do not include these binaries. `go install` and `uclip upgrade` build UClip from source.
+- `make build-all` cross-compiles Linux, macOS, and Windows binaries for amd64 and arm64 into `dist/`, such as `dist/uclip-windows-arm64.exe`. Releases only include Linux packages. Elsewhere, `go install` and `uclip upgrade` build UClip from source.
 - `make test` runs the Go test suite with race detection. Run `make test-iphone` or `make test-android` to test one phone bridge with simulated devices.
 - `make build-gui` compiles the Linux app to `dist/uclip-gui`. `make demo-gui` runs it with simulated devices, and `make test-gui` runs its tests. Debug builds can render any screen without a display, for example `uclip-gui --demo --scene trust --snap trust.png`. List the screens with `--list-scenes`.
+- `make package VERSION=v1.2.3` builds the Linux release archive in Docker. `packaging/test.sh <archive> <image>` installs and upgrades it inside a distro container. See [Releasing](docs/releasing.md).
 - `make android-server` rebuilds `internal/android/uclip-server.dex`. This target requires JDK 17, Android SDK platform 36, and build-tools 36.0.0.
 
 ## License

@@ -7,7 +7,7 @@ import Docs from '../../layouts/Docs.astro';
 <Docs title="iPhone and Linux" description="You’ll need iOS 17.4 or newer and a USB data cable for the first pairing. After that, sync text by cable or over local Wi-Fi.">
   <section id="pair">
     <h2>Pair over USB</h2>
-    <p><a href={docs + '#requirements'}>Install UClip and usbmuxd</a> on Linux. Pair only with a computer you trust. Pairing grants access to other device services, and text you copy can reach your other UClip peers.</p>
+    <p><a href={docs + '#requirements'}>Install UClip</a> on Linux. Pair only with a computer you trust. Pairing grants access to other device services, and text you copy can reach your other UClip peers.</p>
     <p>Run this in a Linux desktop terminal. For USB only, omit <code>--wifi</code>.</p>
     <Command command="uclip setup --iphone --wifi" />
     <ol>

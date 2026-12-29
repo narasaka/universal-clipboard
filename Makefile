@@ -1,4 +1,4 @@
-.PHONY: build build-all build-gui demo-gui test test-gui test-iphone test-android android-server install install-gui clean
+.PHONY: build build-all build-gui demo-gui test test-gui test-iphone test-android android-server install install-gui package clean
 
 BUILD_FLAGS := -trimpath -ldflags="-s -w"
 DIST := dist
@@ -51,6 +51,9 @@ install-gui: build-gui
 	install -Dm 644 assets/icon.svg "$(DATADIR)/icons/hicolor/scalable/apps/uclip-gui.svg"
 	mkdir -p "$(DATADIR)/applications"
 	sed 's|@BINDIR@|$(BINDIR)|' gui/uclip-gui.desktop.in > "$(DATADIR)/applications/uclip-gui.desktop"
+
+package:
+	docker build --build-arg VERSION="$(VERSION)" --file packaging/Dockerfile --output "$(DIST)/release" .
 
 clean:
 	rm -rf "$(DIST)" gui/target

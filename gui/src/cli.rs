@@ -13,8 +13,7 @@ use rune::Waker;
 
 use crate::event::Event;
 
-pub const INSTALL_COMMAND: &str =
-    "go install github.com/narasaka/universal-clipboard/cmd/uclip@latest";
+pub const INSTALL_COMMAND: &str = "curl -fsSL https://www.aurumsquared.com/uclip/install.sh | sh";
 
 pub fn config_home() -> PathBuf {
     env::var_os("XDG_CONFIG_HOME")

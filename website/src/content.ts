@@ -2,6 +2,7 @@ export const home = import.meta.env.BASE_URL;
 export const docs = home + 'docs/';
 export const repo = 'https://github.com/narasaka/universal-clipboard';
 export const linuxGuide = repo + '/blob/main/docs/ubuntu-fedora.md';
+export const linuxInstall = 'curl -fsSL https://www.aurumsquared.com/uclip/install.sh | sh';
 export const install = 'go install github.com/narasaka/universal-clipboard/cmd/uclip@latest';
 
 export const commonCommands = [

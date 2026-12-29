@@ -15,5 +15,6 @@ pub enum Event {
         result: Result<(), String>,
     },
     Copied,
+    Updated,
     ActionFailed(String),
 }

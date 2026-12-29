@@ -1,0 +1,93 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+
+	"github.com/urfave/cli/v3"
+
+	usync "github.com/narasaka/universal-clipboard/internal/sync"
+)
+
+const upgradeTimer = "uclip-upgrade.timer"
+
+const upgradeTimerUnit = `[Unit]
+Description=Upgrade UClip every day
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=30min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+`
+
+func upgradeServiceUnit(bin string) string {
+	return `[Unit]
+Description=Upgrade UClip
+StartLimitIntervalSec=1d
+StartLimitBurst=5
+
+[Service]
+Type=oneshot
+ExecStart=:` + unitArg(bin) + ` upgrade
+Restart=on-failure
+RestartSec=10min
+` + unitEnv("XDG_CONFIG_HOME")
+}
+
+func runAutoUpgrade(_ context.Context, c *cli.Command) error {
+	if usync.Release == "" {
+		return errors.New("automatic upgrades need the packaged UClip. Install it with the command at https://www.aurumsquared.com/uclip/docs/")
+	}
+	switch choice := c.Args().First(); {
+	case c.NArg() == 0:
+		state := "off"
+		if exec.Command("systemctl", "--user", "is-enabled", "--quiet", upgradeTimer).Run() == nil {
+			state = "on"
+		}
+		fmt.Printf("Automatic upgrades are %s.\n", state)
+		return nil
+	case c.NArg() == 1 && choice == "on":
+		return enableAutoUpgrade()
+	case c.NArg() == 1 && choice == "off":
+		if err := runCommand("systemctl", "--user", "disable", "--now", "--quiet", upgradeTimer); err != nil {
+			return err
+		}
+		fmt.Println(successTitle("Automatic upgrades are off."))
+		fmt.Println("  Upgrade with uclip upgrade.")
+		return nil
+	}
+	return errors.New("usage: uclip auto-upgrade [on|off]")
+}
+
+func enableAutoUpgrade() error {
+	bin, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return err
+	}
+	units := filepath.Join(dir, "systemd", "user")
+	if err := installFile(filepath.Join(units, "uclip-upgrade.service"), []byte(upgradeServiceUnit(bin))); err != nil {
+		return err
+	}
+	if err := installFile(filepath.Join(units, upgradeTimer), []byte(upgradeTimerUnit)); err != nil {
+		return err
+	}
+	if err := runCommand("systemctl", "--user", "daemon-reload"); err != nil {
+		return err
+	}
+	if err := runCommand("systemctl", "--user", "enable", "--now", "--quiet", upgradeTimer); err != nil {
+		return err
+	}
+	fmt.Println(successTitle("UClip upgrades itself every day."))
+	return nil
+}

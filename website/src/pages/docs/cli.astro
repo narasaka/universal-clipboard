@@ -12,6 +12,7 @@ const groups = [
       ['uclip peers', 'List discovered Tailscale peers'],
       ['uclip version', 'Print the installed version'],
       ['uclip upgrade --check', 'Check for a stable release without installing it'],
+      ['uclip auto-upgrade off', 'Turn off the daily upgrade on Linux'],
     ],
   },
   {
@@ -68,8 +69,9 @@ const groups = [
   <section id="upgrade">
     <h2>Upgrade in place</h2>
     <Command command="uclip upgrade" />
-    <p>UClip uses Go to update the executable you ran. It keeps your settings and phone pairings. Only active managed services configured to use that executable restart. Stopped services stay stopped. Restart any foreground sync yourself.</p>
-    <p>On Linux, <code>go install</code> and <code>make install</code> can leave two copies of UClip. Compare the path printed by the upgrade with <code>ExecStart</code> and check that the desktop service is active.</p>
+    <p>The Linux installer turns on a daily upgrade that downloads and verifies the latest signed release. Run this to upgrade right away. If you installed with Go, UClip builds the new version with Go instead.</p>
+    <p>UClip replaces the executable you ran. It keeps your settings and phone pairings. Only active managed services configured to use that executable restart. Stopped services stay stopped. Restart any foreground sync yourself.</p>
+    <p>On Linux, the installer, <code>go install</code> and <code>make install</code> can leave two copies of UClip. Compare the path printed by the upgrade with <code>ExecStart</code> and check that the desktop service is active.</p>
     <Command command="systemctl --user show uclip.service -p ActiveState -p ExecStart -p MainPID" />
     <p>If the paths differ, run <code>upgrade</code> using the full path from <code>ExecStart</code>. For example, run <code>~/.local/bin/uclip upgrade</code> if the service uses that copy. To verify the running executable, replace <code>1234</code> in <code>readlink /proc/1234/exe</code> with the current <code>MainPID</code>. A path ending in <code>(deleted)</code> means the process still uses the old file.</p>
     <p>Versions before v0.3.0 need the <a href={docs + '#install'}>Go install command</a> first. If an older Linux updater still asks for setup, <a href={docs + 'troubleshooting/#login'}>check session startup</a>.</p>

@@ -10,6 +10,7 @@ use crate::demo::Demo;
 use crate::event::Event;
 use crate::pairing::{Device, Link};
 use crate::snapshot::Snapshot;
+use crate::update;
 
 const STATUS_INTERVAL: Duration = Duration::from_millis(1500);
 const RUNNING_IN_TERMINAL: &str =
@@ -50,6 +51,13 @@ impl Backend {
     pub fn expect_copy_from(&mut self, device: Device, now: f64) {
         if let Backend::Demo(demo) = self {
             demo.expect_copy_from(device, now);
+        }
+    }
+
+    pub fn restart(&self) -> Result<(), String> {
+        match self {
+            Backend::Live(_) => update::restart(),
+            _ => Ok(()),
         }
     }
 
@@ -166,7 +174,14 @@ fn worker(report: Sender<Report>, requests: Receiver<Request>, wake: Waker) {
     if !send(Report::Event(Event::Snapshot(last.clone()))) || !send(Report::Ready(bin.clone())) {
         return;
     }
+    let mut updated = false;
     loop {
+        if !updated && update::installed().is_some() {
+            updated = true;
+            if !send(Report::Event(Event::Updated)) {
+                return;
+            }
+        }
         let acted = match requests.recv_timeout(STATUS_INTERVAL) {
             Ok(Request::Run(args)) => {
                 let args: Vec<&str> = args.iter().map(String::as_str).collect();

@@ -24,6 +24,9 @@ func setupFlags() []cli.Flag {
 
 func addPlatformCommands(cmd *cli.Command) {
 	addPhoneCommands(cmd)
+	cmd.Commands = append(cmd.Commands, &cli.Command{
+		Name: "auto-upgrade", Usage: "Turn daily automatic upgrades on or off", ArgsUsage: "[on|off]", Action: runAutoUpgrade,
+	})
 }
 
 const sessionStartupURL = "https://github.com/narasaka/universal-clipboard/blob/main/docs/ubuntu-fedora.md#session-startup"
